@@ -1,53 +1,41 @@
-// From https://github.com/not-fl3/macroquad/blob/master/examples/input_keys.rs
+// Base : https://github.com/not-fl3/macroquad/blob/master/examples/input_keys.rs
 use macroquad::prelude::*;
 
-//Global variables
-const  WALKING_SPEED: f32 = 2.0;
-const SPRINTING_SPEED: f32 = 3.0;
-
-//Modules
-mod enemy;
+// Modules
+// mod enemy; // à décommenter quand enemy.rs existera
 mod map;
 mod player;
 
+use map::Map;
+use player::Player;
 
-//Title of the window
-#[macroquad::main("InputKeysssss")]
+const OBSTACLE_COUNT: usize = 12;
 
-// From https://github.com/not-fl3/macroquad/blob/master/examples/input_keys.rs
+// Titre de la fenêtre
+#[macroquad::main("Infiltration")]
 async fn main() {
-    let mut x = screen_width() / 20.0;
-    let mut y = screen_height() / 20.0;
+    rand::srand(miniquad::date::now() as u64); // graine différente à chaque lancement
+
+    let start = vec2(screen_width() / 20.0, screen_height() / 20.0);
+    let start_zone = Rect::new(0.0, 0.0, 150.0, 150.0); // zone sans obstacle
+
+    let mut map = Map::new(OBSTACLE_COUNT, start_zone);
+    let mut player = Player::new(start);
 
     loop {
+        // R : nouvelle carte
+        if is_key_pressed(KeyCode::R) {
+            map.regenerate(OBSTACLE_COUNT, start_zone);
+            player = Player::new(start);
+        }
+
+        player.update(&map);
+
         clear_background(LIGHTGRAY);
+        map.draw();
+        player.draw();
+        draw_text("ZQSD : bouger | Shift : sprint | R : regenerer", 10.0, 20.0, 24.0, BLACK);
 
-        if is_key_down(KeyCode::D) {
-            x += WALKING_SPEED;
-        }
-        if is_key_down(KeyCode::A) || is_key_down(KeyCode::Q) {
-            x -= WALKING_SPEED;
-        }
-        if is_key_down(KeyCode::S) {
-            y += WALKING_SPEED;
-        }
-        if is_key_down(KeyCode::W) || is_key_down(KeyCode::Z) {
-            y -= WALKING_SPEED;
-        }
-        if is_key_down(KeyCode::LeftShift) && is_key_down(KeyCode::Z) {
-            y -= SPRINTING_SPEED;
-        }
-        if is_key_down(KeyCode::LeftShift) && is_key_down(KeyCode::S) {
-            y += SPRINTING_SPEED;
-        }
-        if is_key_down(KeyCode::LeftShift) && is_key_down(KeyCode::D) {
-            x += SPRINTING_SPEED;
-        }
-        if is_key_down(KeyCode::LeftShift) && is_key_down(KeyCode::A) {
-            x -= SPRINTING_SPEED;
-        }
-
-        draw_circle(x, y, 15.0, BLUE);
         next_frame().await
     }
 }
