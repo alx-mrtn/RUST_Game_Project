@@ -1,9 +1,9 @@
 use crate::map::Map;
 use macroquad::prelude::*;
 
-const WALKING_SPEED: f32 = 3.0;
-const SPRINTING_SPEED: f32 = 5.0;
-const RADIUS: f32 = 12.0;
+const WALKING_SPEED: f32 = 2.0;
+const SPRINTING_SPEED: f32 = 3.0;
+const RADIUS: f32 = 10.0; // diamètre 20 px pour des cases de 32 px
 
 pub struct Player {
     pub pos: Vec2,
@@ -47,10 +47,7 @@ impl Player {
         if !map.hits_circle(try_y, RADIUS) {
             self.pos.y = try_y.y;
         }
-
-        // Rester dans la fenêtre
-        self.pos.x = self.pos.x.clamp(RADIUS, screen_width() - RADIUS);
-        self.pos.y = self.pos.y.clamp(RADIUS, screen_height() - RADIUS);
+        // Plus de clamp sur la fenêtre : le bord de la carte est un mur (is_wall).
     }
 
     pub fn draw(&self) {
