@@ -35,7 +35,7 @@ async fn main() {
         player.update(&map);
 
         if enemies.touches_player(&player) {
-            break;
+            println!("Game Over !");
         }
 
         clear_background(LIGHTGRAY);
