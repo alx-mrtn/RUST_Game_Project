@@ -47,10 +47,7 @@ impl Player {
         if !map.hits_circle(try_y, RADIUS) {
             self.pos.y = try_y.y;
         }
-
-        // Rester dans la fenêtre
-        self.pos.x = self.pos.x.clamp(RADIUS, screen_width() - RADIUS);
-        self.pos.y = self.pos.y.clamp(RADIUS, screen_height() - RADIUS);
+        // Plus de clamp sur la fenêtre : le bord de la carte est un mur (is_wall).
     }
 
     pub fn draw(&self) {
