@@ -23,6 +23,7 @@ async fn main() {
     let mut map = Map::new(OBSTACLE_COUNT, start_zone);
     let mut player = Player::new(start);
     let mut enemies = Enemies::new(&map, start);
+    let mut game_over = false;
 
     loop {
         // R : nouvelle carte
@@ -30,12 +31,15 @@ async fn main() {
             map.regenerate(OBSTACLE_COUNT, start_zone);
             player = Player::new(start);
             enemies.regenerate(&map, start);
+            game_over = false;
         }
 
-        player.update(&map);
-
-        if enemies.touches_player(&player) {
-            println!("Game Over !");
+        if !game_over {
+            player.update(&map);
+            if enemies.detects_player(&player) {
+                game_over = true;
+                println!("Game Over !");
+            }
         }
 
         clear_background(LIGHTGRAY);
