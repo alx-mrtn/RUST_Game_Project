@@ -1,9 +1,9 @@
 use crate::map::Map;
 use macroquad::prelude::*;
 
-const WALKING_SPEED: f32 = 2.0;
-const SPRINTING_SPEED: f32 = 3.0;
-const RADIUS: f32 = 10.0; // diamètre 20 px pour des cases de 32 px
+const WALKING_SPEED: f32 = 3.0;
+const SPRINTING_SPEED: f32 = 5.0;
+pub const RADIUS: f32 = 12.0;
 
 pub struct Player {
     pub pos: Vec2,

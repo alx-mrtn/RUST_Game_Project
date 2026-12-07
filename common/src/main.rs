@@ -2,10 +2,11 @@
 use macroquad::prelude::*;
 
 // Modules
-// mod enemy; // à décommenter quand enemy.rs existera
 mod map;
 mod player;
+mod enemy;
 
+use enemy::Enemies;
 use map::Map;
 use player::Player;
 
@@ -46,23 +47,30 @@ fn clamp_axis(v: f32, view: f32, map: f32) -> f32 {
 async fn main() {
     rand::srand(miniquad::date::now() as u64); // graine différente à chaque lancement
 
-    let mut map = Map::new();
-    let mut player = Player::new(map.start_pos());
-    let mut cam = player.pos; // centre de la caméra, en pixels monde
-    let mut show_zone = false;
+    let start = vec2(screen_width() / 20.0, screen_height() / 20.0);
+    let start_zone = Rect::new(0.0, 0.0, 150.0, 150.0); // zone sans obstacle
+
+    let mut map = Map::new(OBSTACLE_COUNT, start_zone);
+    let mut player = Player::new(start);
+    let mut enemies = Enemies::new(&map, start);
+    let mut game_over = false;
 
     loop {
         // R : nouvelle carte, joueur et caméra replacés
         if is_key_pressed(KeyCode::R) {
-            map.regenerate();
-            player = Player::new(map.start_pos());
-            cam = player.pos;
-        }
-        if is_key_pressed(KeyCode::G) {
-            show_zone = !show_zone; // affiche/cache la zone morte
+            map.regenerate(OBSTACLE_COUNT, start_zone);
+            player = Player::new(start);
+            enemies.regenerate(&map, start);
+            game_over = false;
         }
 
-        player.update(&map);
+        if !game_over {
+            player.update(&map);
+            if enemies.detects_player(&player) {
+                game_over = true;
+                println!("Game Over !");
+            }
+        }
 
         // --- Caméra : suit le joueur seulement hors de la zone morte ---
         follow(&mut cam, player.pos);
@@ -92,6 +100,7 @@ async fn main() {
         set_camera(&camera);
         map.draw(view);
         player.draw();
+        enemies.draw();
 
         // --- Rendu interface (coordonnées écran, fixe) ---
         set_default_camera();
