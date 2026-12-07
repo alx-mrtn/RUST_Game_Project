@@ -2,10 +2,11 @@
 use macroquad::prelude::*;
 
 // Modules
-// mod enemy; // à décommenter quand enemy.rs existera
 mod map;
 mod player;
+mod enemy;
 
+use enemy::Enemies;
 use map::Map;
 use player::Player;
 
@@ -21,18 +22,25 @@ async fn main() {
 
     let mut map = Map::new(OBSTACLE_COUNT, start_zone);
     let mut player = Player::new(start);
+    let mut enemies = Enemies::new(&map, start);
 
     loop {
         // R : nouvelle carte
         if is_key_pressed(KeyCode::R) {
             map.regenerate(OBSTACLE_COUNT, start_zone);
             player = Player::new(start);
+            enemies.regenerate(&map, start);
         }
 
         player.update(&map);
 
+        if enemies.touches_player(&player) {
+            break;
+        }
+
         clear_background(LIGHTGRAY);
         map.draw();
+        enemies.draw();
         player.draw();
         draw_text("ZQSD : bouger | Shift : sprint | R : regenerer", 10.0, 20.0, 24.0, BLACK);
 

@@ -3,7 +3,7 @@ use macroquad::prelude::*;
 
 const WALKING_SPEED: f32 = 3.0;
 const SPRINTING_SPEED: f32 = 5.0;
-const RADIUS: f32 = 12.0;
+pub const RADIUS: f32 = 12.0;
 
 pub struct Player {
     pub pos: Vec2,
