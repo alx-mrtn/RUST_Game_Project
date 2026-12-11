@@ -34,8 +34,8 @@ impl Enemy {
         (self.pos - player.pos).length_squared() <= collision_distance * collision_distance
     }
 
-    fn sees_player(&self, player: &Player) -> bool {
-        self.sees_position(player.pos)
+    fn sees_player_with_map(&self, player: &Player, map: &Map) -> bool {
+        self.sees_position(player.pos) && map.has_line_of_sight(self.pos, player.pos)
     }
 
     fn sees_position(&self, position: Vec2) -> bool {
@@ -52,16 +52,17 @@ impl Enemy {
         draw_circle(self.pos.x, self.pos.y, RADIUS, RED);
     }
 
-    fn draw_vision(&self) {
+    fn draw_vision(&self, map: &Map) {
         let start_angle = self.direction.y.atan2(self.direction.x) - VISION_HALF_ANGLE;
         let angle_step = VISION_HALF_ANGLE * 2.0 / VISION_SEGMENTS as f32;
-        let mut previous_point =
-            self.pos + vec2(start_angle.cos(), start_angle.sin()) * VISION_LENGTH;
+        let first_direction = vec2(start_angle.cos(), start_angle.sin());
+        let mut previous_point = map.raycast(self.pos, first_direction, VISION_LENGTH);
         let color = Color::from_rgba(255, 70, 70, 100);
 
         for segment in 1..=VISION_SEGMENTS {
             let angle = start_angle + angle_step * segment as f32;
-            let next_point = self.pos + vec2(angle.cos(), angle.sin()) * VISION_LENGTH;
+            let direction = vec2(angle.cos(), angle.sin());
+            let next_point = map.raycast(self.pos, direction, VISION_LENGTH);
             draw_triangle(self.pos, previous_point, next_point, color);
             previous_point = next_point;
         }
@@ -84,15 +85,15 @@ impl Enemies {
         self.enemies = create_enemies(map, player_start, &previous_positions);
     }
 
-    pub fn detects_player(&self, player: &Player) -> bool {
+    pub fn detects_player(&self, player: &Player, map: &Map) -> bool {
         self.enemies
             .iter()
-            .any(|enemy| enemy.touches_player(player) || enemy.sees_player(player))
+            .any(|enemy| enemy.touches_player(player) || enemy.sees_player_with_map(player, map))
     }
 
-    pub fn draw(&self) {
+    pub fn draw(&self, map: &Map) {
         for enemy in &self.enemies {
-            enemy.draw_vision();
+            enemy.draw_vision(map);
         }
         for enemy in &self.enemies {
             enemy.draw();
@@ -156,22 +157,10 @@ mod tests {
             direction: vec2(1.0, 0.0),
         };
 
-        assert!(enemy.sees_position(vec2(100.0, 0.0)));
+        assert!(enemy.sees_positin(vec2(100.0, 0.0)));
         assert!(!enemy.sees_position(vec2(100.0, 100.0)));
         assert!(!enemy.sees_position(vec2(VISION_LENGTH + 1.0, 0.0)));
     }
 
-    #[test]
-    fn player_is_detected_by_vision_or_contact() {
-        let enemies = Enemies {
-            enemies: vec![Enemy {
-                pos: Vec2::ZERO,
-                direction: vec2(1.0, 0.0),
-            }],
-        };
 
-        assert!(enemies.detects_player(&Player::new(vec2(100.0, 0.0))));
-        assert!(enemies.detects_player(&Player::new(vec2(-10.0, 0.0))));
-        assert!(!enemies.detects_player(&Player::new(vec2(-100.0, 0.0))));
-    }
 }

@@ -71,7 +71,7 @@ async fn main() {
 
         if !game_over {
             player.update(&map);
-            if enemies.detects_player(&player) {
+            if enemies.detects_player(&player, &map) {
                 game_over = true;
                 println!("Game Over !");
             }
@@ -105,7 +105,7 @@ async fn main() {
         set_camera(&camera);
         map.draw(view);
         player.draw();
-        enemies.draw();
+        enemies.draw(&map);
 
         // --- Rendu interface (coordonnées écran, fixe) ---
         set_default_camera();
