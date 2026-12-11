@@ -69,6 +69,8 @@ async fn main() {
             show_zone = !show_zone;
         }
 
+        enemies.update(get_frame_time());
+
         if !game_over {
             player.update(&map);
             if enemies.detects_player(&player, &map) {

@@ -2,23 +2,31 @@ use crate::map::{Map, TILE};
 use crate::player::{Player, RADIUS as PLAYER_RADIUS};
 use macroquad::prelude::*;
 
-const ENEMY_COUNT: usize = 5;
+const ENEMY_COUNT: usize = 10;
 pub const RADIUS: f32 = 12.0;
 const COLLISION_MARGIN: f32 = 2.0;
 const VISION_LENGTH: f32 = 200.0;
 const VISION_HALF_ANGLE: f32 = std::f32::consts::PI / 6.0;
 const VISION_SEGMENTS: usize = 32;
+const TURN_SPEED: f32 = 0.75;
 
 struct Enemy {
     pos: Vec2,
     direction: Vec2,
+    turn_speed: f32,
 }
 
 impl Enemy {
     fn new(pos: Vec2, safe_position: Vec2) -> Self {
+        let turn_direction = if rand::gen_range(0, 2) == 0 {
+            -1.0
+        } else {
+            1.0
+        };
         let mut enemy = Self {
             pos,
             direction: Vec2::ZERO,
+            turn_speed: TURN_SPEED * turn_direction,
         };
         loop {
             let angle = rand::gen_range(0.0, std::f32::consts::TAU);
@@ -27,6 +35,11 @@ impl Enemy {
                 return enemy;
             }
         }
+    }
+
+    fn update(&mut self, delta_time: f32) {
+        let angle = self.direction.y.atan2(self.direction.x) + self.turn_speed * delta_time;
+        self.direction = vec2(angle.cos(), angle.sin());
     }
 
     fn touches_player(&self, player: &Player) -> bool {
@@ -77,6 +90,12 @@ impl Enemies {
     pub fn new(map: &Map, player_start: Vec2) -> Self {
         Self {
             enemies: create_enemies(map, player_start, &[]),
+        }
+    }
+
+    pub fn update(&mut self, delta_time: f32) {
+        for enemy in &mut self.enemies {
+            enemy.update(delta_time);
         }
     }
 
@@ -155,6 +174,7 @@ mod tests {
         let enemy = Enemy {
             pos: Vec2::ZERO,
             direction: vec2(1.0, 0.0),
+            turn_speed: TURN_SPEED,
         };
 
         assert!(enemy.sees_positin(vec2(100.0, 0.0)));
@@ -162,5 +182,21 @@ mod tests {
         assert!(!enemy.sees_position(vec2(VISION_LENGTH + 1.0, 0.0)));
     }
 
+
+    #[test]
+    fn enemy_turns_without_moving() {
+        let mut enemy = Enemy {
+            pos: vec2(100.0, 200.0),
+            direction: vec2(1.0, 0.0),
+            turn_speed: TURN_SPEED,
+        };
+        let original_position = enemy.pos;
+
+        enemy.update(std::f32::consts::PI / 2.0 / TURN_SPEED);
+
+        assert_eq!(enemy.pos, original_position);
+        assert!(enemy.direction.x.abs() < 0.0001);
+        assert!(enemy.direction.y > 0.9999);
+    }
 
 }
