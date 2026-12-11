@@ -97,10 +97,22 @@ impl Map {
             // salle est décalée au hasard mais garde au moins 1 case "en face" du parent :
             // c'est ce qui permet de percer une porte droite entre les deux.
             let (x, y) = match rand::gen_range(0, 4) {
-                0 => (parent.x + parent.w + gap, rand::gen_range(parent.y - h + 1, parent.y + parent.h)), // à droite
-                1 => (parent.x - gap - w, rand::gen_range(parent.y - h + 1, parent.y + parent.h)),        // à gauche
-                2 => (rand::gen_range(parent.x - w + 1, parent.x + parent.w), parent.y + parent.h + gap), // en dessous
-                _ => (rand::gen_range(parent.x - w + 1, parent.x + parent.w), parent.y - gap - h),        // au dessus
+                0 => (
+                    parent.x + parent.w + gap,
+                    rand::gen_range(parent.y - h + 1, parent.y + parent.h),
+                ), // à droite
+                1 => (
+                    parent.x - gap - w,
+                    rand::gen_range(parent.y - h + 1, parent.y + parent.h),
+                ), // à gauche
+                2 => (
+                    rand::gen_range(parent.x - w + 1, parent.x + parent.w),
+                    parent.y + parent.h + gap,
+                ), // en dessous
+                _ => (
+                    rand::gen_range(parent.x - w + 1, parent.x + parent.w),
+                    parent.y - gap - h,
+                ), // au dessus
             };
             let room = Room { x, y, w, h };
 
@@ -137,7 +149,7 @@ impl Map {
     }
 
     fn random_size_room_at_random_place(&self) -> Room {
-        let w = rand::gen_range(10, 17);// tailles des rooms 
+        let w = rand::gen_range(10, 17); // tailles des rooms
         let h = rand::gen_range(3, 10);
         let x = rand::gen_range(1, self.cols - w - 1);
         let y = rand::gen_range(1, self.rows - h - 1);

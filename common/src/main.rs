@@ -2,9 +2,9 @@
 use macroquad::prelude::*;
 
 // Modules
+mod enemy;
 mod map;
 mod player;
-mod enemy;
 
 use enemy::Enemies;
 use map::Map;
@@ -47,21 +47,26 @@ fn clamp_axis(v: f32, view: f32, map: f32) -> f32 {
 async fn main() {
     rand::srand(miniquad::date::now() as u64); // graine différente à chaque lancement
 
-    let start = vec2(screen_width() / 20.0, screen_height() / 20.0);
-    let start_zone = Rect::new(0.0, 0.0, 150.0, 150.0); // zone sans obstacle
-
-    let mut map = Map::new(OBSTACLE_COUNT, start_zone);
+    let mut map = Map::new();
+    let start = map.start_pos();
     let mut player = Player::new(start);
     let mut enemies = Enemies::new(&map, start);
+    let mut cam = start;
     let mut game_over = false;
+    let mut show_zone = false;
 
     loop {
         // R : nouvelle carte, joueur et caméra replacés
         if is_key_pressed(KeyCode::R) {
-            map.regenerate(OBSTACLE_COUNT, start_zone);
+            map.regenerate();
+            let start = map.start_pos();
             player = Player::new(start);
             enemies.regenerate(&map, start);
+            cam = start;
             game_over = false;
+        }
+        if is_key_pressed(KeyCode::G) {
+            show_zone = !show_zone;
         }
 
         if !game_over {

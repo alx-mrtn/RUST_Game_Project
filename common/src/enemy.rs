@@ -102,8 +102,9 @@ impl Enemies {
 
 fn create_enemies(map: &Map, player_start: Vec2, previous_positions: &[Vec2]) -> Vec<Enemy> {
     let min_distance_squared = (RADIUS * 2.0).powi(2);
-    let cols = (screen_width() / TILE) as i32;
-    let rows = (screen_height() / TILE) as i32;
+    let map_size = map.pixel_size();
+    let cols = (map_size.x / TILE) as i32;
+    let rows = (map_size.y / TILE) as i32;
     let mut candidates = Vec::new();
 
     for row in 0..rows {
@@ -133,10 +134,9 @@ fn create_enemies(map: &Map, player_start: Vec2, previous_positions: &[Vec2]) ->
             })
             .collect();
 
-        assert!(
-            !available.is_empty(),
-            "Impossible de placer tous les ennemis sur cette carte."
-        );
+        if available.is_empty() {
+            break;
+        }
         let choice = rand::gen_range(0, available.len() as i32) as usize;
         let position = candidates.swap_remove(available[choice]);
         enemies.push(Enemy::new(position, player_start));
