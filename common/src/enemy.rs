@@ -9,6 +9,8 @@ const VISION_LENGTH: f32 = 200.0;
 const VISION_HALF_ANGLE: f32 = std::f32::consts::PI / 6.0;
 const VISION_SEGMENTS: usize = 32;
 const TURN_SPEED: f32 = 0.75;
+const SPAWN_DISTANCE: f32 = 180.0;
+const SPAWN_DISTANCE_FROM_PLAYER: f32 = 180.0;
 
 struct Enemy {
     pos: Vec2,
@@ -121,7 +123,8 @@ impl Enemies {
 }
 
 fn create_enemies(map: &Map, player_start: Vec2, previous_positions: &[Vec2]) -> Vec<Enemy> {
-    let min_distance_squared = (RADIUS * 2.0).powi(2);
+    let spawn_distance_squared = SPAWN_DISTANCE * SPAWN_DISTANCE;
+    let player_distance_squared = SPAWN_DISTANCE_FROM_PLAYER * SPAWN_DISTANCE_FROM_PLAYER;
     let map_size = map.pixel_size();
     let cols = (map_size.x / TILE) as i32;
     let rows = (map_size.y / TILE) as i32;
@@ -131,7 +134,7 @@ fn create_enemies(map: &Map, player_start: Vec2, previous_positions: &[Vec2]) ->
         for col in 0..cols {
             let position = vec2((col as f32 + 0.5) * TILE, (row as f32 + 0.5) * TILE);
             if !map.hits_circle(position, RADIUS)
-                && (position - player_start).length_squared() > min_distance_squared
+                && (position - player_start).length_squared() > player_distance_squared
                 && !previous_positions.contains(&position)
             {
                 candidates.push(position);
@@ -148,7 +151,7 @@ fn create_enemies(map: &Map, player_start: Vec2, previous_positions: &[Vec2]) ->
                 enemies
                     .iter()
                     .all(|enemy: &Enemy| {
-                        (enemy.pos - *position).length_squared() >= min_distance_squared
+                        (enemy.pos - *position).length_squared() >= spawn_distance_squared
                     })
                     .then_some(index)
             })
@@ -157,7 +160,29 @@ fn create_enemies(map: &Map, player_start: Vec2, previous_positions: &[Vec2]) ->
         if available.is_empty() {
             break;
         }
-        let choice = rand::gen_range(0, available.len() as i32) as usize;
+
+        let choice = if enemies.is_empty() {
+            rand::gen_range(0, available.len() as i32) as usize
+        } else {
+            let mut best_choice = 0;
+            let mut best_score = -1.0;
+
+            for (available_index, &candidate_index) in available.iter().enumerate() {
+                let candidate = candidates[candidate_index];
+                let nearest_enemy_distance = enemies
+                    .iter()
+                    .map(|enemy| (enemy.pos - candidate).length_squared())
+                    .fold(f32::INFINITY, f32::min);
+
+                if nearest_enemy_distance > best_score {
+                    best_score = nearest_enemy_distance;
+                    best_choice = available_index;
+                }
+            }
+
+            best_choice
+        };
+
         let position = candidates.swap_remove(available[choice]);
         enemies.push(Enemy::new(position, player_start));
     }
@@ -177,11 +202,10 @@ mod tests {
             turn_speed: TURN_SPEED,
         };
 
-        assert!(enemy.sees_positin(vec2(100.0, 0.0)));
+        assert!(enemy.sees_position(vec2(100.0, 0.0)));
         assert!(!enemy.sees_position(vec2(100.0, 100.0)));
         assert!(!enemy.sees_position(vec2(VISION_LENGTH + 1.0, 0.0)));
     }
-
 
     #[test]
     fn enemy_turns_without_moving() {
@@ -199,4 +223,18 @@ mod tests {
         assert!(enemy.direction.y > 0.9999);
     }
 
+    #[test]
+    fn spaced_positions_are_not_too_close() {
+        let positions = [
+            vec2(0.0, 0.0),
+            vec2(SPAWN_DISTANCE, 0.0),
+            vec2(SPAWN_DISTANCE * 2.0, 0.0),
+        ];
+
+        for (index, position) in positions.iter().enumerate() {
+            for other in positions.iter().skip(index + 1) {
+                assert!((*position - *other).length_squared() >= SPAWN_DISTANCE * SPAWN_DISTANCE);
+            }
+        }
+    }
 }
