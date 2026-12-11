@@ -11,11 +11,20 @@ const VISION_SEGMENTS: usize = 32;
 const TURN_SPEED: f32 = 0.75;
 const SPAWN_DISTANCE: f32 = 180.0;
 const SPAWN_DISTANCE_FROM_PLAYER: f32 = 180.0;
+const LONG_VISION_LENGTH: f32 = 400.0;
+const LONG_VISION_HALF_ANGLE: f32 = std::f32::consts::PI / 18.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum EnemyType {
+    Classic,
+    LongRange,
+}
 
 struct Enemy {
     pos: Vec2,
     direction: Vec2,
     turn_speed: f32,
+    enemy_type: EnemyType,
 }
 
 impl Enemy {
@@ -29,6 +38,7 @@ impl Enemy {
             pos,
             direction: Vec2::ZERO,
             turn_speed: TURN_SPEED * turn_direction,
+            enemy_type: EnemyType::Classic,
         };
         loop {
             let angle = rand::gen_range(0.0, std::f32::consts::TAU);
@@ -56,28 +66,52 @@ impl Enemy {
     fn sees_position(&self, position: Vec2) -> bool {
         let offset = position - self.pos;
         let distance_squared = offset.length_squared();
-        if distance_squared > VISION_LENGTH * VISION_LENGTH || distance_squared == 0.0 {
+        let vision_length = self.vision_length();
+        if distance_squared > vision_length * vision_length || distance_squared == 0.0 {
             return false;
         }
 
-        self.direction.dot(offset) >= VISION_HALF_ANGLE.cos() * distance_squared.sqrt()
+        self.direction.dot(offset) >= self.vision_half_angle().cos() * distance_squared.sqrt()
+    }
+
+    fn vision_length(&self) -> f32 {
+        match self.enemy_type {
+            EnemyType::Classic => VISION_LENGTH,
+            EnemyType::LongRange => LONG_VISION_LENGTH,
+        }
+    }
+
+    fn vision_half_angle(&self) -> f32 {
+        match self.enemy_type {
+            EnemyType::Classic => VISION_HALF_ANGLE,
+            EnemyType::LongRange => LONG_VISION_HALF_ANGLE,
+        }
     }
 
     fn draw(&self) {
-        draw_circle(self.pos.x, self.pos.y, RADIUS, RED);
+        let color = match self.enemy_type {
+            EnemyType::Classic => RED,
+            EnemyType::LongRange => BLUE,
+        };
+        draw_circle(self.pos.x, self.pos.y, RADIUS, color);
     }
 
     fn draw_vision(&self, map: &Map) {
-        let start_angle = self.direction.y.atan2(self.direction.x) - VISION_HALF_ANGLE;
-        let angle_step = VISION_HALF_ANGLE * 2.0 / VISION_SEGMENTS as f32;
+        let vision_length = self.vision_length();
+        let vision_half_angle = self.vision_half_angle();
+        let start_angle = self.direction.y.atan2(self.direction.x) - vision_half_angle;
+        let angle_step = vision_half_angle * 2.0 / VISION_SEGMENTS as f32;
         let first_direction = vec2(start_angle.cos(), start_angle.sin());
-        let mut previous_point = map.raycast(self.pos, first_direction, VISION_LENGTH);
-        let color = Color::from_rgba(255, 70, 70, 100);
+        let mut previous_point = map.raycast(self.pos, first_direction, vision_length);
+        let color = match self.enemy_type {
+            EnemyType::Classic => Color::from_rgba(255, 70, 70, 100),
+            EnemyType::LongRange => Color::from_rgba(70, 120, 255, 100),
+        };
 
         for segment in 1..=VISION_SEGMENTS {
             let angle = start_angle + angle_step * segment as f32;
             let direction = vec2(angle.cos(), angle.sin());
-            let next_point = map.raycast(self.pos, direction, VISION_LENGTH);
+            let next_point = map.raycast(self.pos, direction, vision_length);
             draw_triangle(self.pos, previous_point, next_point, color);
             previous_point = next_point;
         }
@@ -187,7 +221,23 @@ fn create_enemies(map: &Map, player_start: Vec2, previous_positions: &[Vec2]) ->
         enemies.push(Enemy::new(position, player_start));
     }
 
+    assign_enemy_types(&mut enemies);
     enemies
+}
+
+fn long_range_enemy_count(total: usize) -> usize {
+    total * 30 / 100
+}
+
+fn assign_enemy_types(enemies: &mut [Enemy]) {
+    let long_range_count = long_range_enemy_count(enemies.len());
+    let mut candidates: Vec<usize> = (0..enemies.len()).collect();
+
+    for _ in 0..long_range_count {
+        let choice = rand::gen_range(0, candidates.len() as i32) as usize;
+        let enemy_index = candidates.swap_remove(choice);
+        enemies[enemy_index].enemy_type = EnemyType::LongRange;
+    }
 }
 
 #[cfg(test)]
@@ -200,6 +250,7 @@ mod tests {
             pos: Vec2::ZERO,
             direction: vec2(1.0, 0.0),
             turn_speed: TURN_SPEED,
+            enemy_type: EnemyType::Classic,
         };
 
         assert!(enemy.sees_position(vec2(100.0, 0.0)));
@@ -213,6 +264,7 @@ mod tests {
             pos: vec2(100.0, 200.0),
             direction: vec2(1.0, 0.0),
             turn_speed: TURN_SPEED,
+            enemy_type: EnemyType::Classic,
         };
         let original_position = enemy.pos;
 
@@ -236,5 +288,30 @@ mod tests {
                 assert!((*position - *other).length_squared() >= SPAWN_DISTANCE * SPAWN_DISTANCE);
             }
         }
+    }
+
+    #[test]
+    fn long_range_type_is_limited_to_thirty_percent() {
+        assert_eq!(long_range_enemy_count(10), 3);
+        assert_eq!(long_range_enemy_count(7), 2);
+        assert_eq!(long_range_enemy_count(3), 0);
+    }
+
+    #[test]
+    fn long_range_enemy_has_narrower_and_longer_vision() {
+        let classic = Enemy {
+            pos: Vec2::ZERO,
+            direction: vec2(1.0, 0.0),
+            turn_speed: TURN_SPEED,
+            enemy_type: EnemyType::Classic,
+        };
+        let long_range = Enemy {
+            enemy_type: EnemyType::LongRange,
+            ..classic
+        };
+
+        assert_eq!(classic.vision_length(), VISION_LENGTH);
+        assert_eq!(long_range.vision_length(), LONG_VISION_LENGTH);
+        assert!(long_range.vision_half_angle() < classic.vision_half_angle());
     }
 }
