@@ -43,7 +43,7 @@ impl Game {
         self.player.update(&self.map);
         let delta_time = get_frame_time();
         self.elapsed += delta_time;
-        self.enemies.update(delta_time);
+        self.enemies.update(delta_time, &self.map);
         self.enemies.detects_player(&self.player, &self.map)
     }
 

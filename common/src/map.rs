@@ -310,6 +310,85 @@ impl Map {
         false
     }
 
+    /// Retourne une position aléatoire qui accueille entièrement un cercle.
+    pub fn random_walkable_position(&self, radius: f32) -> Option<Vec2> {
+        for _ in 0..200 {
+            let col = rand::gen_range(1, self.cols - 1);
+            let row = rand::gen_range(1, self.rows - 1);
+            let position =
+                vec2((col as f32 + 0.5) * TILE, (row as f32 + 0.5) * TILE);
+            if !self.hits_circle(position, radius) {
+                return Some(position);
+            }
+        }
+        None
+    }
+
+    /// Plus court chemin entre deux positions sur les cases de sol.
+    pub fn shortest_path(&self, from: Vec2, to: Vec2) -> Option<Vec<Vec2>> {
+        let start_col = (from.x / TILE).floor() as i32;
+        let start_row = (from.y / TILE).floor() as i32;
+        let goal_col = (to.x / TILE).floor() as i32;
+        let goal_row = (to.y / TILE).floor() as i32;
+
+        if self.is_wall(start_col, start_row) || self.is_wall(goal_col, goal_row) {
+            return None;
+        }
+
+        let start = (start_col, start_row);
+        let goal = (goal_col, goal_row);
+        let mut queue = std::collections::VecDeque::from([start]);
+        let mut previous = std::collections::HashMap::new();
+        previous.insert(start, None);
+
+        while let Some((col, row)) = queue.pop_front() {
+            if (col, row) == goal {
+                break;
+            }
+
+            for (next_col, next_row) in [
+                (col + 1, row),
+                (col - 1, row),
+                (col, row + 1),
+                (col, row - 1),
+            ] {
+                let next = (next_col, next_row);
+                if previous.contains_key(&next) || self.is_wall(next_col, next_row) {
+                    continue;
+                }
+                previous.insert(next, Some((col, row)));
+                queue.push_back(next);
+            }
+        }
+
+        if !previous.contains_key(&goal) {
+            return None;
+        }
+
+        let mut tile_path = Vec::new();
+        let mut current = goal;
+        loop {
+            tile_path.push(current);
+            if current == start {
+                break;
+            }
+            let Some(next) = previous.get(&current).and_then(|value| *value) else {
+                return None;
+            };
+            current = next;
+        }
+        tile_path.reverse();
+
+        Some(
+            tile_path
+                .into_iter()
+                .map(|(col, row)| {
+                    vec2((col as f32 + 0.5) * TILE, (row as f32 + 0.5) * TILE)
+                })
+                .collect(),
+        )
+    }
+
     /// Lance un rayon dans la carte et renvoie le premier point bloqué,
     /// ou le point atteignant la longueur maximale si aucun mur n'est rencontré.
     pub fn raycast(&self, from: Vec2, direction: Vec2, max_distance: f32) -> Vec2 {
