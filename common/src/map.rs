@@ -49,6 +49,7 @@ pub struct Map {
     rows: i32,
     tiles: Vec<Tile>, // cols * rows cases, rangées ligne par ligne
     rooms: Vec<Room>,
+    bomb_pos: Vec2, // centre (en pixels) de la bombe : un bloc de 2x2 cases
     variants: Vec<u8>, // numéro de texture (0, 1 ou 2) de chaque case
     textures: Textures,
 }
@@ -61,6 +62,7 @@ impl Map {
             rows: MAP_ROWS,
             tiles: Vec::new(),
             rooms: Vec::new(),
+            bomb_pos: Vec2::ZERO,
             variants: Vec::new(),
             textures: Textures::load(),
         };
@@ -149,6 +151,7 @@ impl Map {
         }
 
         self.add_cover();
+        self.place_bomb_site();
 
         // Variante de texture de chaque case, tirée UNE seule fois ici :
         // elle ne change donc pas d'une frame à l'autre.
@@ -160,6 +163,31 @@ impl Map {
                 _ => pick_variant(0.76, 0.92),
             })
             .collect();
+    }
+
+    /// Choisit l'emplacement de la bombe : un bloc de 2x2 cases au centre de la salle
+    /// la plus éloignée du point de départ. Les caisses éventuelles y sont retirées.
+    /// La bombe ne bloque pas le passage (on peut marcher dessus), donc elle ne peut
+    /// jamais boucher une porte ni isoler une partie de la carte.
+    fn place_bomb_site(&mut self) {
+        let (sx, sy) = self.rooms[0].center();
+        let far = self
+            .rooms
+            .iter()
+            .skip(1)
+            .max_by_key(|r| {
+                let (cx, cy) = r.center();
+                (cx - sx).pow(2) + (cy - sy).pow(2)
+            })
+            .copied()
+            .unwrap_or(self.rooms[0]);
+
+        let (cx, cy) = far.center();
+        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            self.carve(cx + dx, cy + dy); // sol libre (efface une éventuelle caisse)
+        }
+        // le bloc 2x2 couvre les cases cx..=cx+1 et cy..=cy+1 : son centre est à (cx+1, cy+1)
+        self.bomb_pos = vec2((cx + 1) as f32 * TILE, (cy + 1) as f32 * TILE);
     }
 
     fn random_size_room_at_random_place(&self) -> Room {
@@ -276,6 +304,11 @@ impl Map {
             return true;
         }
         self.tiles[(y * self.cols + x) as usize] != Tile::Floor
+    }
+
+    /// Centre (en pixels) de la bombe.
+    pub fn bomb_pos(&self) -> Vec2 {
+        self.bomb_pos
     }
 
     /// Taille totale de la carte en pixels (sert à borner la caméra).
