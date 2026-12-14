@@ -310,6 +310,40 @@ impl Map {
         false
     }
 
+    /// Lance un rayon dans la carte et renvoie le premier point bloqué,
+    /// ou le point atteignant la longueur maximale si aucun mur n'est rencontré.
+    pub fn raycast(&self, from: Vec2, direction: Vec2, max_distance: f32) -> Vec2 {
+        let direction = direction.normalize_or_zero();
+        if direction == Vec2::ZERO {
+            return from;
+        }
+
+        let step = 2.0;
+        let steps = (max_distance / step).ceil() as i32;
+        for index in 1..=steps {
+            let point = from + direction * (index as f32 * step).min(max_distance);
+            let tile_x = (point.x / TILE).floor() as i32;
+            let tile_y = (point.y / TILE).floor() as i32;
+            if self.is_wall(tile_x, tile_y) {
+                return point;
+            }
+        }
+
+        from + direction * max_distance
+    }
+
+    /// Indique si deux positions sont visibles l'une depuis l'autre.
+    pub fn has_line_of_sight(&self, from: Vec2, to: Vec2) -> bool {
+        let offset = to - from;
+        let distance = offset.length();
+        if distance == 0.0 {
+            return true;
+        }
+
+        let hit = self.raycast(from, offset / distance, distance);
+        (hit - to).length_squared() <= 4.0
+    }
+
     // ---------------------------------------------------------------
     // 4. Rendu : sol, murs et caisses, seulement dans la vue
     // ---------------------------------------------------------------
