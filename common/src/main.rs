@@ -2,13 +2,14 @@
 use macroquad::prelude::*;
 
 // Modules
+mod bomb;
 mod enemy;
 mod game;
 mod hud;
 mod map;
 mod player;
 
-use game::{Game, draw_dead_zone};
+use game::{Event, Game, Mode, draw_dead_zone};
 use hud::MenuNav;
 
 /// Les écrans du jeu. Chaque état décide de ce qui est mis à jour et dessiné.
@@ -20,29 +21,7 @@ enum State {
     Playing,
     Paused,
     Dead,
-}
-
-/// Mode de jeu choisi dans le menu (les règles propres à chaque mode viendront ensuite).
-#[derive(Clone, Copy, PartialEq)]
-enum Mode {
-    Defuse,
-    Kill,
-}
-
-impl Mode {
-    fn label(self) -> &'static str {
-        match self {
-            Mode::Defuse => "Desamorcer la bombe",
-            Mode::Kill => "Eliminer les gardes",
-        }
-    }
-
-    fn toggle(self) -> Mode {
-        match self {
-            Mode::Defuse => Mode::Kill,
-            Mode::Kill => Mode::Defuse,
-        }
-    }
+    Won,
 }
 
 fn main_items(mode: Mode) -> Vec<String> {
@@ -74,17 +53,18 @@ fn flush_chars() {
 async fn main() {
     rand::srand(miniquad::date::now() as u64); // graine différente à chaque lancement
 
-    let mut game = Game::new();
+    let mut mode = Mode::Defuse;
+    let mut game = Game::new(mode);
     let mut state = State::Menu;
     let mut nav = MenuNav::new();
     let mut name = String::new(); // survit aux parties : on ne retape pas son nom
     let mut name_next = State::Playing; // où aller une fois le nom validé
-    let mut mode = Mode::Defuse;
     let mut show_zone = false;
+    let mut end_title = "VOUS ETES MORT"; // texte de l'écran de défaite
 
     loop {
         // G : zone morte de la caméra (debug), seulement quand on voit le monde
-        if matches!(state, State::Playing | State::Paused | State::Dead)
+        if matches!(state, State::Playing | State::Paused | State::Dead | State::Won)
             && is_key_pressed(KeyCode::G)
         {
             show_zone = !show_zone;
@@ -110,7 +90,7 @@ async fn main() {
                                 flush_chars();
                                 state = State::EnterName;
                             } else {
-                                game.reset();
+                                game.reset(mode);
                                 state = State::Playing;
                             }
                         }
@@ -143,7 +123,7 @@ async fn main() {
                 } else if is_key_pressed(KeyCode::Enter) && !name.trim().is_empty() {
                     name = name.trim().to_string();
                     if name_next == State::Playing {
-                        game.reset();
+                        game.reset(mode);
                     } else {
                         nav.reset();
                     }
@@ -167,11 +147,20 @@ async fn main() {
                     nav.reset();
                 } else {
                     if is_key_pressed(KeyCode::R) {
-                        game.reset();
+                        game.reset(mode);
                     }
                     // Le monde n'avance que dans cet état : en pause ou mort, tout est figé
-                    if game.update() {
-                        state = State::Dead;
+                    match game.update() {
+                        Event::None => {}
+                        Event::Spotted => {
+                            end_title = "VOUS AVEZ ETE REPERE";
+                            state = State::Dead;
+                        }
+                        Event::Exploded => {
+                            end_title = "LA BOMBE A EXPLOSE";
+                            state = State::Dead;
+                        }
+                        Event::Won => state = State::Won,
                     }
                 }
             }
@@ -183,7 +172,7 @@ async fn main() {
                     match i {
                         0 => state = State::Playing,
                         1 => {
-                            game.reset();
+                            game.reset(mode);
                             state = State::Playing;
                         }
                         _ => {
@@ -194,19 +183,19 @@ async fn main() {
                 }
             }
 
-            State::Dead => {
+            State::Dead | State::Won => {
                 if is_key_pressed(KeyCode::Escape) {
                     state = State::Menu;
                     nav.reset();
                 } else if is_key_pressed(KeyCode::R) {
-                    game.reset();
+                    game.reset(mode);
                     state = State::Playing;
                 }
             }
         }
 
         // --- Rendu monde (coordonnées monde) : seulement quand une partie existe ---
-        if matches!(state, State::Playing | State::Paused | State::Dead) {
+        if matches!(state, State::Playing | State::Paused | State::Dead | State::Won) {
             clear_background(LIGHTGRAY);
             game.update_camera();
             game.draw_world();
@@ -222,9 +211,15 @@ async fn main() {
             State::Menu => hud::draw_main_menu(&main_items(mode), nav.selected, &name),
             State::EnterName => hud::draw_name_entry(&name),
             State::Commands => hud::draw_commands(),
-            State::Playing => hud::draw_playing(&name, mode.label(), game.elapsed),
+            State::Playing => hud::draw_playing(
+                &name,
+                mode.label(),
+                game.elapsed,
+                game.countdown(),
+            ),
             State::Paused => hud::draw_pause(&pause_items(), nav.selected),
-            State::Dead => hud::draw_dead(&name, game.elapsed),
+            State::Dead => hud::draw_dead(end_title, &name, game.elapsed),
+            State::Won => hud::draw_won(&name, game.elapsed),
         }
 
         next_frame().await

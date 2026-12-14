@@ -135,6 +135,7 @@ pub fn draw_commands() {
     let lines = [
         "ZQSD : se deplacer",
         "Shift : sprint",
+        "E (maintenu) : desamorcer la bombe",
         "Echap : pause / reprendre",
         "R : recommencer",
         "G : afficher la zone morte de la camera",
@@ -171,16 +172,30 @@ pub fn draw_name_entry(name: &str) {
 
 // ---------- HUD pendant la partie ----------
 
-pub fn draw_playing(name: &str, mode: &str, elapsed: f32) {
+pub fn draw_playing(
+    name: &str,
+    mode: &str,
+    elapsed: f32,
+    countdown: Option<f32>,
+) {
     // bandeau du haut
     draw_rectangle(0.0, 0.0, screen_width(), 36.0, Color::new(0.0, 0.0, 0.0, 0.5));
     draw_text(&format!("Agent : {name}"), 12.0, 25.0, 26.0, WHITE);
     text_centered(mode, 25.0, 22, LIGHTGRAY);
-    text_right(&format!("Temps : {elapsed:.1} s"), 12.0, 25.0, 26, WHITE);
+
+    match countdown {
+        // mode bombe : compte à rebours, rouge clignotant sous 30 secondes
+        Some(t) => {
+            let urgent = t < 30.0 && (get_time() * 4.0) as i64 % 2 == 0;
+            let color = if urgent { RED } else { WHITE };
+            text_right(&format!("Explosion : {} s", t.ceil() as i32), 12.0, 25.0, 26, color);
+        }
+        None => text_right(&format!("Temps : {elapsed:.1} s"), 12.0, 25.0, 26, WHITE),
+    }
 
     // aide en bas à gauche
     draw_text(
-        "ZQSD : bouger | Shift : sprint | R : recommencer | Echap : pause | G : zone",
+        "ZQSD : bouger | Shift : sprint | E : desamorcer | R : recommencer | Echap : pause",
         12.0,
         screen_height() - 12.0,
         20.0,
@@ -199,11 +214,22 @@ pub fn draw_pause(items: &[String], selected: usize) {
 
 // ---------- écran de mort ----------
 
-pub fn draw_dead(name: &str, elapsed: f32) {
+pub fn draw_dead(title: &str, name: &str, elapsed: f32) {
     veil(0.65);
     let cy = screen_height() / 2.0;
 
-    text_centered("VOUS ETES MORT", cy - 10.0, 70, RED);
+    text_centered(title, cy - 10.0, 56, RED);
     text_centered(&format!("Agent {name} - survie : {elapsed:.1} s"), cy + 40.0, 30, WHITE);
+    text_centered("R : rejouer   |   Echap : menu", cy + 90.0, 26, LIGHTGRAY);
+}
+
+// ---------- écran de victoire ----------
+
+pub fn draw_won(name: &str, elapsed: f32) {
+    veil(0.65);
+    let cy = screen_height() / 2.0;
+
+    text_centered("BOMBE DESAMORCEE", cy - 10.0, 56, GREEN);
+    text_centered(&format!("Agent {name} - mission accomplie en {elapsed:.1} s"), cy + 40.0, 28, WHITE);
     text_centered("R : rejouer   |   Echap : menu", cy + 90.0, 26, LIGHTGRAY);
 }

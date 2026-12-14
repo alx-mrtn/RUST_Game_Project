@@ -13,6 +13,7 @@ const SPAWN_DISTANCE: f32 = 150.0;
 const SPAWN_DISTANCE_FROM_PLAYER: f32 = 180.0;
 const LONG_VISION_LENGTH: f32 = 400.0;
 const LONG_VISION_HALF_ANGLE: f32 = std::f32::consts::PI / 18.0;
+const BOMB_CLEARANCE: f32 = 100.0; // aucun garde n'apparaît à moins de ça de la bombe
 
 #[derive(Clone, Copy, PartialEq)]
 enum EnemyType {
@@ -169,6 +170,8 @@ fn create_enemies(map: &Map, player_start: Vec2, previous_positions: &[Vec2]) ->
     let map_size = map.pixel_size();
     let cols = (map_size.x / TILE) as i32;
     let rows = (map_size.y / TILE) as i32;
+    let bomb = map.bomb_pos();
+    let bomb_clearance_squared = BOMB_CLEARANCE * BOMB_CLEARANCE;
     let mut candidates = Vec::new();
 
     for row in 0..rows {
@@ -177,6 +180,7 @@ fn create_enemies(map: &Map, player_start: Vec2, previous_positions: &[Vec2]) ->
             if !map.hits_circle(position, RADIUS)
                 && (position - player_start).length_squared() > player_distance_squared
                 && !previous_positions.contains(&position)
+                && (position - bomb).length_squared() > bomb_clearance_squared
             {
                 candidates.push(position);
             }
@@ -228,8 +232,28 @@ fn create_enemies(map: &Map, player_start: Vec2, previous_positions: &[Vec2]) ->
         enemies.push(Enemy::new(position, player_start));
     }
 
+    // Un garde de plus dans la salle de la bombe : il faut chronométrer son passage
+    if let Some(guard) = guard_near_bomb(map, bomb, player_start) {
+        enemies.push(guard);
+    }
+
     assign_enemy_types(&mut enemies);
     enemies
+}
+
+/// Cherche une place libre autour de la bombe, avec vue dégagée dessus.
+fn guard_near_bomb(map: &Map, bomb: Vec2, player_start: Vec2) -> Option<Enemy> {
+    let first_angle = rand::gen_range(0.0, std::f32::consts::TAU);
+    for distance in [90.0, 120.0, 150.0, 70.0, 180.0] {
+        for step in 0..24 {
+            let angle = first_angle + step as f32 * std::f32::consts::TAU / 24.0;
+            let position = bomb + vec2(angle.cos(), angle.sin()) * distance;
+            if !map.hits_circle(position, RADIUS) && map.has_line_of_sight(position, bomb) {
+                return Some(Enemy::new(position, player_start));
+            }
+        }
+    }
+    None
 }
 
 fn long_range_enemy_count(total: usize) -> usize {
