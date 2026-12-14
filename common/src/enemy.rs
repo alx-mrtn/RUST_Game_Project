@@ -9,7 +9,7 @@ const VISION_LENGTH: f32 = 200.0;
 const VISION_HALF_ANGLE: f32 = std::f32::consts::PI / 6.0;
 const VISION_SEGMENTS: usize = 32;
 const TURN_SPEED: f32 = 0.75;
-const SPAWN_DISTANCE: f32 = 180.0;
+const SPAWN_DISTANCE: f32 = 150.0;
 const SPAWN_DISTANCE_FROM_PLAYER: f32 = 180.0;
 const LONG_VISION_LENGTH: f32 = 400.0;
 const LONG_VISION_HALF_ANGLE: f32 = std::f32::consts::PI / 18.0;
@@ -50,8 +50,15 @@ impl Enemy {
     }
 
     fn update(&mut self, delta_time: f32) {
-        let angle = self.direction.y.atan2(self.direction.x) + self.turn_speed * delta_time;
+        let angle = self.direction.y.atan2(self.direction.x) + self.rotation_speed() * delta_time;
         self.direction = vec2(angle.cos(), angle.sin());
+    }
+
+    fn rotation_speed(&self) -> f32 {
+        match self.enemy_type {
+            EnemyType::Classic => self.turn_speed,
+            EnemyType::LongRange => self.turn_speed * 0.5,
+        }
     }
 
     fn touches_player(&self, player: &Player) -> bool {
@@ -91,7 +98,7 @@ impl Enemy {
     fn draw(&self) {
         let color = match self.enemy_type {
             EnemyType::Classic => RED,
-            EnemyType::LongRange => BLUE,
+            EnemyType::LongRange => Color::from_rgba(150, 0, 0, 255),
         };
         draw_circle(self.pos.x, self.pos.y, RADIUS, color);
     }
@@ -105,7 +112,7 @@ impl Enemy {
         let mut previous_point = map.raycast(self.pos, first_direction, vision_length);
         let color = match self.enemy_type {
             EnemyType::Classic => Color::from_rgba(255, 70, 70, 100),
-            EnemyType::LongRange => Color::from_rgba(70, 120, 255, 100),
+            EnemyType::LongRange => Color::from_rgba(150, 40, 40, 100),
         };
 
         for segment in 1..=VISION_SEGMENTS {
@@ -313,5 +320,22 @@ mod tests {
         assert_eq!(classic.vision_length(), VISION_LENGTH);
         assert_eq!(long_range.vision_length(), LONG_VISION_LENGTH);
         assert!(long_range.vision_half_angle() < classic.vision_half_angle());
+    }
+
+    #[test]
+    fn long_range_enemy_rotates_at_half_speed() {
+        let classic = Enemy {
+            pos: Vec2::ZERO,
+            direction: vec2(1.0, 0.0),
+            turn_speed: TURN_SPEED,
+            enemy_type: EnemyType::Classic,
+        };
+        let long_range = Enemy {
+            enemy_type: EnemyType::LongRange,
+            ..classic
+        };
+
+        assert_eq!(classic.rotation_speed(), TURN_SPEED);
+        assert_eq!(long_range.rotation_speed(), TURN_SPEED * 0.5);
     }
 }
