@@ -40,9 +40,9 @@ impl Shot {
 
 pub struct Weapon {
     charges: u32,
-    recharge: f32,  // progression vers la prochaine charge, en secondes
-    cooldown: f32,  // temps restant avant de pouvoir retirer
-    flash: f32,     // temps restant de l'éclair au bout du canon
+    recharge: f32,                // progression vers la prochaine charge, en secondes
+    cooldown: f32,                // temps restant avant de pouvoir retirer
+    flash: f32,                   // temps restant de l'éclair au bout du canon
     tracer: Option<(Vec2, Vec2)>, // dernier trait de tir (départ, arrivée)
     tracer_time: f32,
 }
@@ -100,7 +100,11 @@ impl Weapon {
         self.tracer = Some((laser_start(pos, dir, radius, end), end));
         self.tracer_time = TRACER_TIME;
 
-        Some(Shot { origin: pos, dir, end })
+        Some(Shot {
+            origin: pos,
+            dir,
+            end,
+        })
     }
 
     /// Dessine le canon, le laser de visée et les effets de tir.
@@ -130,12 +134,24 @@ impl Weapon {
         draw_circle(end.x, end.y, 3.0, color);
 
         // trait du dernier tir, qui s'estompe
-        if let Some((from, to)) = self.tracer {
-            if self.tracer_time > 0.0 {
-                let alpha = self.tracer_time / TRACER_TIME;
-                draw_line(from.x, from.y, to.x, to.y, 3.0, Color::new(1.0, 0.95, 0.6, alpha));
-                draw_circle(to.x, to.y, 2.0 + 4.0 * alpha, Color::new(1.0, 0.8, 0.3, alpha));
-            }
+        if let Some((from, to)) = self.tracer
+            && self.tracer_time > 0.0
+        {
+            let alpha = self.tracer_time / TRACER_TIME;
+            draw_line(
+                from.x,
+                from.y,
+                to.x,
+                to.y,
+                3.0,
+                Color::new(1.0, 0.95, 0.6, alpha),
+            );
+            draw_circle(
+                to.x,
+                to.y,
+                2.0 + 4.0 * alpha,
+                Color::new(1.0, 0.8, 0.3, alpha),
+            );
         }
 
         // éclair au bout du canon

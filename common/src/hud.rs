@@ -10,18 +10,36 @@ pub const NAME_MAX: usize = 12; // longueur maximale du nom de l'agent
 /// Texte centré horizontalement (y = ligne de base du texte).
 fn text_centered(text: &str, y: f32, size: u16, color: Color) {
     let d = measure_text(text, None, size, 1.0);
-    draw_text(text, (screen_width() - d.width) / 2.0, y, size as f32, color);
+    draw_text(
+        text,
+        (screen_width() - d.width) / 2.0,
+        y,
+        size as f32,
+        color,
+    );
 }
 
 /// Texte aligné à droite, avec une marge.
 fn text_right(text: &str, margin: f32, y: f32, size: u16, color: Color) {
     let d = measure_text(text, None, size, 1.0);
-    draw_text(text, screen_width() - d.width - margin, y, size as f32, color);
+    draw_text(
+        text,
+        screen_width() - d.width - margin,
+        y,
+        size as f32,
+        color,
+    );
 }
 
 /// Voile noir semi-transparent sur tout l'écran.
 fn veil(alpha: f32) {
-    draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.0, alpha));
+    draw_rectangle(
+        0.0,
+        0.0,
+        screen_width(),
+        screen_height(),
+        Color::new(0.0, 0.0, 0.0, alpha),
+    );
 }
 
 // ---------- widget de menu (réutilisé par le menu principal et la pause) ----------
@@ -52,7 +70,10 @@ pub struct MenuNav {
 
 impl MenuNav {
     pub fn new() -> Self {
-        Self { selected: 0, last_mouse: Vec2::ZERO }
+        Self {
+            selected: 0,
+            last_mouse: Vec2::ZERO,
+        }
     }
 
     pub fn reset(&mut self) {
@@ -117,7 +138,12 @@ fn draw_menu_items(items: &[String], selected: usize) {
 pub fn draw_main_menu(items: &[String], selected: usize, name: &str) {
     text_centered("INFILTRATION", screen_height() * 0.2 + 20.0, 72, WHITE);
     if !name.is_empty() {
-        text_centered(&format!("Agent : {name}"), screen_height() * 0.2 + 60.0, 26, LIGHTGRAY);
+        text_centered(
+            &format!("Agent : {name}"),
+            screen_height() * 0.2 + 60.0,
+            26,
+            LIGHTGRAY,
+        );
     }
     draw_menu_items(items, selected);
     text_centered(
@@ -166,8 +192,18 @@ pub fn draw_name_entry(name: &str) {
     draw_rectangle_lines(bx, by, bw, bh, 2.0, WHITE);
 
     // curseur qui clignote (2 fois par seconde)
-    let cursor = if (get_time() * 2.0) as i64 % 2 == 0 { "_" } else { "" };
-    draw_text(&format!("{name}{cursor}"), bx + 14.0, by + 34.0, 32.0, YELLOW);
+    let cursor = if (get_time() * 2.0) as i64 % 2 == 0 {
+        "_"
+    } else {
+        ""
+    };
+    draw_text(
+        format!("{name}{cursor}"),
+        bx + 14.0,
+        by + 34.0,
+        32.0,
+        YELLOW,
+    );
 
     text_centered("Entree : valider | Echap : retour", cy + 100.0, 24, GRAY);
 }
@@ -182,8 +218,14 @@ pub fn draw_playing(
     charges: (u32, f32),
 ) {
     // bandeau du haut
-    draw_rectangle(0.0, 0.0, screen_width(), 36.0, Color::new(0.0, 0.0, 0.0, 0.5));
-    draw_text(&format!("Agent : {name}"), 12.0, 25.0, 26.0, WHITE);
+    draw_rectangle(
+        0.0,
+        0.0,
+        screen_width(),
+        36.0,
+        Color::new(0.0, 0.0, 0.0, 0.5),
+    );
+    draw_text(format!("Agent : {name}"), 12.0, 25.0, 26.0, WHITE);
     text_centered(mode, 25.0, 22, LIGHTGRAY);
 
     match countdown {
@@ -191,7 +233,13 @@ pub fn draw_playing(
         Some(t) => {
             let urgent = t < 30.0 && (get_time() * 4.0) as i64 % 2 == 0;
             let color = if urgent { RED } else { WHITE };
-            text_right(&format!("Explosion : {} s", t.ceil() as i32), 12.0, 25.0, 26, color);
+            text_right(
+                &format!("Explosion : {} s", t.ceil() as i32),
+                12.0,
+                25.0,
+                26,
+                color,
+            );
         }
         None => text_right(&format!("Temps : {elapsed:.1} s"), 12.0, 25.0, 26, WHITE),
     }
@@ -231,7 +279,13 @@ fn draw_charges(charges: u32, progress: f32) {
         if i < charges {
             draw_rectangle(x + 1.0, y + 1.0, w - 2.0, h - 2.0, YELLOW);
         } else if i == charges {
-            draw_rectangle(x + 1.0, y + 1.0, (w - 2.0) * progress, h - 2.0, Color::new(1.0, 0.6, 0.1, 0.85));
+            draw_rectangle(
+                x + 1.0,
+                y + 1.0,
+                (w - 2.0) * progress,
+                h - 2.0,
+                Color::new(1.0, 0.6, 0.1, 0.85),
+            );
         }
         draw_rectangle_lines(x, y, w, h, 1.0, WHITE);
     }
@@ -243,7 +297,14 @@ pub fn draw_crosshair() {
     draw_circle_lines(x, y, 9.0, 1.5, WHITE);
     draw_circle(x, y, 1.5, WHITE);
     for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-        draw_line(x + dx * 12.0, y + dy * 12.0, x + dx * 17.0, y + dy * 17.0, 1.5, WHITE);
+        draw_line(
+            x + dx * 12.0,
+            y + dy * 12.0,
+            x + dx * 17.0,
+            y + dy * 17.0,
+            1.5,
+            WHITE,
+        );
     }
 }
 
@@ -263,7 +324,12 @@ pub fn draw_dead(title: &str, name: &str, elapsed: f32) {
     let cy = screen_height() / 2.0;
 
     text_centered(title, cy - 10.0, 56, RED);
-    text_centered(&format!("Agent {name} - survie : {elapsed:.1} s"), cy + 40.0, 30, WHITE);
+    text_centered(
+        &format!("Agent {name} - survie : {elapsed:.1} s"),
+        cy + 40.0,
+        30,
+        WHITE,
+    );
     text_centered("R : rejouer   |   Echap : menu", cy + 90.0, 26, LIGHTGRAY);
 }
 
@@ -274,6 +340,11 @@ pub fn draw_won(name: &str, elapsed: f32) {
     let cy = screen_height() / 2.0;
 
     text_centered("BOMBE DESAMORCEE", cy - 10.0, 56, GREEN);
-    text_centered(&format!("Agent {name} - mission accomplie en {elapsed:.1} s"), cy + 40.0, 28, WHITE);
+    text_centered(
+        &format!("Agent {name} - mission accomplie en {elapsed:.1} s"),
+        cy + 40.0,
+        28,
+        WHITE,
+    );
     text_centered("R : rejouer   |   Echap : menu", cy + 90.0, 26, LIGHTGRAY);
 }

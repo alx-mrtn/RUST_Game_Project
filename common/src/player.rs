@@ -2,8 +2,8 @@ use crate::map::Map;
 use crate::weapon::{Shot, Weapon};
 use macroquad::prelude::*;
 
-const WALKING_SPEED: f32 = 3.0;
-const SPRINTING_SPEED: f32 = 5.0;
+const WALKING_SPEED: f32 = 180.0;
+const SPRINTING_SPEED: f32 = 300.0;
 pub const RADIUS: f32 = 12.0;
 
 pub struct Player {
@@ -14,10 +14,14 @@ pub struct Player {
 
 impl Player {
     pub fn new(pos: Vec2) -> Self {
-        Self { pos, aim: vec2(1.0, 0.0), weapon: Weapon::new() }
+        Self {
+            pos,
+            aim: vec2(1.0, 0.0),
+            weapon: Weapon::new(),
+        }
     }
 
-    pub fn update(&mut self, map: &Map) {
+    pub fn update(&mut self, map: &Map, delta_time: f32) {
         // Direction demandée
         let mut dir = Vec2::ZERO;
         if is_key_down(KeyCode::D) {
@@ -39,7 +43,7 @@ impl Player {
         } else {
             WALKING_SPEED
         };
-        let delta = dir.normalize_or_zero() * speed;
+        let delta = dir.normalize_or_zero() * speed * delta_time;
 
         // Collisions : X puis Y séparément => on glisse le long des murs
         let try_x = vec2(self.pos.x + delta.x, self.pos.y);

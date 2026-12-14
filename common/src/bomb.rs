@@ -23,7 +23,11 @@ impl Bomb {
     pub fn new(pos: Vec2) -> Self {
         let texture = Texture2D::from_file_with_format(include_bytes!("../assets/bomb.png"), None);
         texture.set_filter(FilterMode::Nearest); // pixels nets
-        Self { pos, progress: 0.0, texture }
+        Self {
+            pos,
+            progress: 0.0,
+            texture,
+        }
     }
 
     /// Nouvelle partie : la bombe change de place et se réarme.
@@ -69,7 +73,13 @@ impl Bomb {
         if self.is_player_near(player) && self.progress < 1.0 {
             let text = "E : desamorcer";
             let d = measure_text(text, None, 20, 1.0);
-            draw_text(text, self.pos.x - d.width / 2.0, top_left.y - 18.0, 20.0, WHITE);
+            draw_text(
+                text,
+                self.pos.x - d.width / 2.0,
+                top_left.y - 18.0,
+                20.0,
+                WHITE,
+            );
         }
 
         // barre de progression
@@ -77,7 +87,13 @@ impl Bomb {
             let p = self.progress.min(1.0);
             let (bx, by, bw, bh) = (self.pos.x - SIZE / 2.0, top_left.y - 14.0, SIZE, 8.0);
             draw_rectangle(bx, by, bw, bh, Color::new(0.0, 0.0, 0.0, 0.75));
-            draw_rectangle(bx + 1.0, by + 1.0, (bw - 2.0) * p, bh - 2.0, Color::new(1.0 - p, p, 0.2, 1.0));
+            draw_rectangle(
+                bx + 1.0,
+                by + 1.0,
+                (bw - 2.0) * p,
+                bh - 2.0,
+                Color::new(1.0 - p, p, 0.2, 1.0),
+            );
             draw_rectangle_lines(bx, by, bw, bh, 1.0, WHITE);
         }
     }

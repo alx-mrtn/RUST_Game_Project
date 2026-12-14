@@ -66,8 +66,10 @@ async fn main() {
 
     loop {
         // G : zone morte de la caméra (debug), seulement quand on voit le monde
-        if matches!(state, State::Playing | State::Paused | State::Dead | State::Won)
-            && is_key_pressed(KeyCode::G)
+        if matches!(
+            state,
+            State::Playing | State::Paused | State::Dead | State::Won
+        ) && is_key_pressed(KeyCode::G)
         {
             show_zone = !show_zone;
         }
@@ -204,7 +206,10 @@ async fn main() {
         }
 
         // --- Rendu monde (coordonnées monde) : seulement quand une partie existe ---
-        if matches!(state, State::Playing | State::Paused | State::Dead | State::Won) {
+        if matches!(
+            state,
+            State::Playing | State::Paused | State::Dead | State::Won
+        ) {
             clear_background(LIGHTGRAY);
             game.update_camera();
             game.draw_world();
@@ -221,7 +226,13 @@ async fn main() {
             State::EnterName => hud::draw_name_entry(&name),
             State::Commands => hud::draw_commands(),
             State::Playing => {
-                hud::draw_playing(&name, mode.label(), game.elapsed, game.countdown(), game.charges());
+                hud::draw_playing(
+                    &name,
+                    mode.label(),
+                    game.elapsed,
+                    game.countdown(),
+                    game.charges(),
+                );
                 hud::draw_crosshair();
             }
             State::Paused => hud::draw_pause(&pause_items(), nav.selected),

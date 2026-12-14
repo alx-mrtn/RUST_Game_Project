@@ -98,27 +98,30 @@ impl Game {
         // c'est le risque du mode, il reste exposé aux gardes.
         let defusing = self.mode == Mode::Defuse && self.bomb.is_defusing(self.player.pos);
         if !defusing {
-            self.player.update(&self.map);
+            self.player.update(&self.map, delta_time);
         }
 
         // Visée à la souris. Avec notre caméra, 1 pixel monde = 1 pixel écran : le point visé
         // est donc le centre de la caméra + l'écart de la souris au centre de l'écran.
         let (mouse_x, mouse_y) = mouse_position();
-        let mouse_world =
-            self.cam + vec2(mouse_x - screen_width() / 2.0, mouse_y - screen_height() / 2.0);
+        let mouse_world = self.cam
+            + vec2(
+                mouse_x - screen_width() / 2.0,
+                mouse_y - screen_height() / 2.0,
+            );
         self.player.aim_at(mouse_world);
 
         // Arme : recharge, puis tir au clic gauche
         self.player.update_weapon(delta_time);
-        if is_mouse_button_pressed(MouseButton::Left) {
-            if let Some(_shot) = self.player.fire(&self.map) {
-                // Les dégâts sur les gardes se branchent ici, à partir de `_shot`
-                // (origine, direction et point d'arrivée au premier mur).
-            }
+        if is_mouse_button_pressed(MouseButton::Left)
+            && let Some(_shot) = self.player.fire(&self.map)
+        {
+            // Les dégâts sur les gardes se branchent ici, à partir de `_shot`
+            // (origine, direction et point d'arrivée au premier mur).
         }
 
         self.elapsed += delta_time;
-        self.enemies.update(delta_time);
+        self.enemies.update(delta_time, &self.map);
         if self.enemies.detects_player(&self.player, &self.map) {
             return Event::Spotted;
         }
@@ -138,7 +141,10 @@ impl Game {
 
     /// Charges de l'arme et progression (0.0 à 1.0) vers la prochaine, pour le HUD.
     pub fn charges(&self) -> (u32, f32) {
-        (self.player.weapon.charges(), self.player.weapon.recharge_progress())
+        (
+            self.player.weapon.charges(),
+            self.player.weapon.recharge_progress(),
+        )
     }
 
     /// Temps restant avant l'explosion (None si le mode n'a pas de bombe).

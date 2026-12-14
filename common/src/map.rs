@@ -30,6 +30,8 @@ struct Room {
     h: i32,
 }
 
+type RoomCover = (i32, i32, i32, i32, (i32, i32));
+
 impl Room {
     fn center(&self) -> (i32, i32) {
         (self.x + self.w / 2, self.y + self.h / 2)
@@ -49,7 +51,7 @@ pub struct Map {
     rows: i32,
     tiles: Vec<Tile>, // cols * rows cases, rangées ligne par ligne
     rooms: Vec<Room>,
-    bomb_pos: Vec2, // centre (en pixels) de la bombe : un bloc de 2x2 cases
+    bomb_pos: Vec2,    // centre (en pixels) de la bombe : un bloc de 2x2 cases
     variants: Vec<u8>, // numéro de texture (0, 1 ou 2) de chaque case
     textures: Textures,
 }
@@ -140,11 +142,11 @@ impl Map {
         // Boucles : on relie au hasard des salles déjà voisines
         for a in 0..self.rooms.len() {
             for b in (a + 1)..self.rooms.len() {
-                if rand::gen_range(0.0, 1.0) < LOOP_CHANCE {
-                    if let Some(link) = self.link_tiles(&self.rooms[a], &self.rooms[b]) {
-                        for (lx, ly) in link {
-                            self.carve(lx, ly);
-                        }
+                if rand::gen_range(0.0, 1.0) < LOOP_CHANCE
+                    && let Some(link) = self.link_tiles(&self.rooms[a], &self.rooms[b])
+                {
+                    for (lx, ly) in link {
+                        self.carve(lx, ly);
                     }
                 }
             }
@@ -245,7 +247,7 @@ impl Map {
     /// Une case n'est transformée en mur que si ses 8 voisines sont du sol,
     /// donc on ne bloque jamais un passage et deux piliers ne se touchent pas.
     fn add_cover(&mut self) {
-        let rooms: Vec<(i32, i32, i32, i32, (i32, i32))> = self
+        let rooms: Vec<RoomCover> = self
             .rooms
             .iter()
             .map(|r| (r.x, r.y, r.w, r.h, r.center()))
@@ -348,8 +350,7 @@ impl Map {
         for _ in 0..200 {
             let col = rand::gen_range(1, self.cols - 1);
             let row = rand::gen_range(1, self.rows - 1);
-            let position =
-                vec2((col as f32 + 0.5) * TILE, (row as f32 + 0.5) * TILE);
+            let position = vec2((col as f32 + 0.5) * TILE, (row as f32 + 0.5) * TILE);
             if !self.hits_circle(position, radius) {
                 return Some(position);
             }
@@ -405,9 +406,7 @@ impl Map {
             if current == start {
                 break;
             }
-            let Some(next) = previous.get(&current).and_then(|value| *value) else {
-                return None;
-            };
+            let next = previous.get(&current).and_then(|value| *value)?;
             current = next;
         }
         tile_path.reverse();
@@ -415,9 +414,7 @@ impl Map {
         Some(
             tile_path
                 .into_iter()
-                .map(|(col, row)| {
-                    vec2((col as f32 + 0.5) * TILE, (row as f32 + 0.5) * TILE)
-                })
+                .map(|(col, row)| vec2((col as f32 + 0.5) * TILE, (row as f32 + 0.5) * TILE))
                 .collect(),
         )
     }
