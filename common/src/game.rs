@@ -41,8 +41,10 @@ impl Game {
     /// Fait avancer le monde d'une frame. Renvoie `true` si un garde a repéré le joueur.
     pub fn update(&mut self) -> bool {
         self.player.update(&self.map);
-        self.elapsed += get_frame_time();
-        self.enemies.detects_player(&self.player)
+        let delta_time = get_frame_time();
+        self.elapsed += delta_time;
+        self.enemies.update(delta_time);
+        self.enemies.detects_player(&self.player, &self.map)
     }
 
     /// La caméra ne bouge que si le joueur sort de la zone morte,
@@ -90,7 +92,7 @@ impl Game {
         set_camera(&camera);
         self.map.draw(view);
         self.player.draw();
-        self.enemies.draw();
+        self.enemies.draw(&self.map);
         set_default_camera();
     }
 }
