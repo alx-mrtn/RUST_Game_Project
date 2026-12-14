@@ -3,43 +3,70 @@ use macroquad::prelude::*;
 
 // Modules
 mod enemy;
+mod game;
+mod hud;
 mod map;
 mod player;
 
-use enemy::Enemies;
-use map::Map;
-use player::Player;
+use game::{Game, draw_dead_zone};
+use hud::MenuNav;
 
-// Zone morte : fraction de l'écran, de chaque côté du centre, où le joueur
-// peut bouger SANS que la caméra bouge. 0.2 => il circule librement dans les
-// 40 % centraux de l'écran ; la caméra ne réagit que s'il en sort.
-const DEAD_ZONE: f32 = 0.2;
+/// Les écrans du jeu. Chaque état décide de ce qui est mis à jour et dessiné.
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    Menu,
+    EnterName,
+    Commands,
+    Playing,
+    Paused,
+    Dead,
+}
 
-/// Met à jour le centre de la caméra : elle ne bouge que si le joueur sort
-/// de la zone morte, et seulement de la distance de dépassement.
-fn follow(cam: &mut Vec2, target: Vec2) {
-    let half = vec2(screen_width() * DEAD_ZONE, screen_height() * DEAD_ZONE);
-    let d = target - *cam; // où est le joueur par rapport au centre de la caméra
+/// Mode de jeu choisi dans le menu (les règles propres à chaque mode viendront ensuite).
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Defuse,
+    Kill,
+}
 
-    if d.x > half.x {
-        cam.x += d.x - half.x;
-    } else if d.x < -half.x {
-        cam.x += d.x + half.x;
+impl Mode {
+    fn label(self) -> &'static str {
+        match self {
+            Mode::Defuse => "Desamorcer la bombe",
+            Mode::Kill => "Eliminer les gardes",
+        }
     }
-    if d.y > half.y {
-        cam.y += d.y - half.y;
-    } else if d.y < -half.y {
-        cam.y += d.y + half.y;
+
+    fn toggle(self) -> Mode {
+        match self {
+            Mode::Defuse => Mode::Kill,
+            Mode::Kill => Mode::Defuse,
+        }
     }
 }
 
-/// Empêche la caméra de montrer le vide hors de la carte.
-fn clamp_axis(v: f32, view: f32, map: f32) -> f32 {
-    if map <= view {
-        map / 2.0 // carte plus petite que l'écran : on la centre
-    } else {
-        v.clamp(view / 2.0, map - view / 2.0)
-    }
+fn main_items(mode: Mode) -> Vec<String> {
+    vec![
+        "Jouer".to_string(),
+        format!("Mode : {}", mode.label()),
+        "Changer de nom".to_string(),
+        "Commandes".to_string(),
+        "Quitter".to_string(),
+    ]
+}
+
+fn pause_items() -> Vec<String> {
+    vec![
+        "Reprendre".to_string(),
+        "Recommencer".to_string(),
+        "Menu principal".to_string(),
+    ]
+}
+
+/// Vide la file des caractères tapés (sinon des lettres tapées plus tôt
+/// se retrouveraient dans le champ du nom).
+fn flush_chars() {
+    while get_char_pressed().is_some() {}
 }
 
 // Titre de la fenêtre
@@ -47,89 +74,158 @@ fn clamp_axis(v: f32, view: f32, map: f32) -> f32 {
 async fn main() {
     rand::srand(miniquad::date::now() as u64); // graine différente à chaque lancement
 
-    let mut map = Map::new();
-    let start = map.start_pos();
-    let mut player = Player::new(start);
-    let mut enemies = Enemies::new(&map, start);
-    let mut cam = start;
-    let mut game_over = false;
+    let mut game = Game::new();
+    let mut state = State::Menu;
+    let mut nav = MenuNav::new();
+    let mut name = String::new(); // survit aux parties : on ne retape pas son nom
+    let mut name_next = State::Playing; // où aller une fois le nom validé
+    let mut mode = Mode::Defuse;
     let mut show_zone = false;
 
     loop {
-        // R : nouvelle carte, joueur et caméra replacés
-        if is_key_pressed(KeyCode::R) {
-            map.regenerate();
-            let start = map.start_pos();
-            player = Player::new(start);
-            enemies.regenerate(&map, start);
-            cam = start;
-            game_over = false;
-        }
-        if is_key_pressed(KeyCode::G) {
+        // G : zone morte de la caméra (debug), seulement quand on voit le monde
+        if matches!(state, State::Playing | State::Paused | State::Dead)
+            && is_key_pressed(KeyCode::G)
+        {
             show_zone = !show_zone;
         }
 
-        enemies.update(get_frame_time());
+        // --- Entrées et logique, selon l'état (UN seul match par frame) ---
+        match state {
+            State::Menu => {
+                // gauche/droite sur l'entrée "Mode" : change de mode sans valider
+                let side = is_key_pressed(KeyCode::Left)
+                    || is_key_pressed(KeyCode::Right)
+                    || is_key_pressed(KeyCode::Q)
+                    || is_key_pressed(KeyCode::D);
+                if nav.selected == 1 && side {
+                    mode = mode.toggle();
+                }
 
-        if !game_over {
-            player.update(&map);
-            if enemies.detects_player(&player, &map) {
-                game_over = true;
-                println!("Game Over !");
+                if let Some(i) = nav.update(main_items(mode).len()) {
+                    match i {
+                        0 => {
+                            if name.is_empty() {
+                                name_next = State::Playing;
+                                flush_chars();
+                                state = State::EnterName;
+                            } else {
+                                game.reset();
+                                state = State::Playing;
+                            }
+                        }
+                        1 => mode = mode.toggle(),
+                        2 => {
+                            name_next = State::Menu;
+                            flush_chars();
+                            state = State::EnterName;
+                        }
+                        3 => state = State::Commands,
+                        _ => break, // Quitter : on sort de la boucle, la fenêtre se ferme
+                    }
+                }
+            }
+
+            State::EnterName => {
+                // get_char_pressed : file des caractères tapés (gère AZERTY et majuscules)
+                while let Some(c) = get_char_pressed() {
+                    if (c.is_alphanumeric() || c == ' ') && name.chars().count() < hud::NAME_MAX {
+                        name.push(c);
+                    }
+                }
+                if is_key_pressed(KeyCode::Backspace) {
+                    name.pop();
+                }
+
+                if is_key_pressed(KeyCode::Escape) {
+                    state = State::Menu;
+                    nav.reset();
+                } else if is_key_pressed(KeyCode::Enter) && !name.trim().is_empty() {
+                    name = name.trim().to_string();
+                    if name_next == State::Playing {
+                        game.reset();
+                    } else {
+                        nav.reset();
+                    }
+                    state = name_next;
+                }
+            }
+
+            State::Commands => {
+                if is_key_pressed(KeyCode::Escape)
+                    || is_key_pressed(KeyCode::Enter)
+                    || is_mouse_button_pressed(MouseButton::Left)
+                {
+                    state = State::Menu;
+                    nav.reset();
+                }
+            }
+
+            State::Playing => {
+                if is_key_pressed(KeyCode::Escape) {
+                    state = State::Paused;
+                    nav.reset();
+                } else {
+                    if is_key_pressed(KeyCode::R) {
+                        game.reset();
+                    }
+                    // Le monde n'avance que dans cet état : en pause ou mort, tout est figé
+                    if game.update() {
+                        state = State::Dead;
+                    }
+                }
+            }
+
+            State::Paused => {
+                if is_key_pressed(KeyCode::Escape) {
+                    state = State::Playing;
+                } else if let Some(i) = nav.update(pause_items().len()) {
+                    match i {
+                        0 => state = State::Playing,
+                        1 => {
+                            game.reset();
+                            state = State::Playing;
+                        }
+                        _ => {
+                            state = State::Menu;
+                            nav.reset();
+                        }
+                    }
+                }
+            }
+
+            State::Dead => {
+                if is_key_pressed(KeyCode::Escape) {
+                    state = State::Menu;
+                    nav.reset();
+                } else if is_key_pressed(KeyCode::R) {
+                    game.reset();
+                    state = State::Playing;
+                }
             }
         }
 
-        // --- Caméra : suit le joueur seulement hors de la zone morte ---
-        follow(&mut cam, player.pos);
-        let size = map.pixel_size();
-        cam.x = clamp_axis(cam.x, screen_width(), size.x);
-        cam.y = clamp_axis(cam.y, screen_height(), size.y);
-
-        let view = Rect::new(
-            cam.x - screen_width() / 2.0,
-            cam.y - screen_height() / 2.0,
-            screen_width(),
-            screen_height(),
-        );
-        // Caméra construite à la main : on contrôle le sens de l'axe Y
-        // (from_display_rect l'inversait ici, d'où les déplacements inversés).
-        let camera = Camera2D {
-            target: cam,
-            zoom: vec2(2.0 / screen_width(), 2.0 / screen_height()),
-            ..Default::default()
-        };
-
-        // Position de la souris dans le MONDE (utile pour le laser plus tard) :
-        // let mouse_world = camera.screen_to_world(mouse_position().into());
-
-        // --- Rendu monde (coordonnées monde) ---
-        clear_background(LIGHTGRAY);
-        set_camera(&camera);
-        map.draw(view);
-        player.draw();
-        enemies.draw(&map);
+        // --- Rendu monde (coordonnées monde) : seulement quand une partie existe ---
+        if matches!(state, State::Playing | State::Paused | State::Dead) {
+            clear_background(LIGHTGRAY);
+            game.update_camera();
+            game.draw_world();
+            if show_zone {
+                draw_dead_zone();
+            }
+        } else {
+            clear_background(Color::from_rgba(20, 22, 28, 255));
+        }
 
         // --- Rendu interface (coordonnées écran, fixe) ---
-        set_default_camera();
-        if show_zone {
-            let w = screen_width() * DEAD_ZONE * 2.0;
-            let h = screen_height() * DEAD_ZONE * 2.0;
-            draw_rectangle_lines(
-                (screen_width() - w) / 2.0,
-                (screen_height() - h) / 2.0,
-                w,
-                h,
-                2.0,
-                RED,
-            );
+        match state {
+            State::Menu => hud::draw_main_menu(&main_items(mode), nav.selected, &name),
+            State::EnterName => hud::draw_name_entry(&name),
+            State::Commands => hud::draw_commands(),
+            State::Playing => hud::draw_playing(&name, mode.label(), game.elapsed),
+            State::Paused => hud::draw_pause(&pause_items(), nav.selected),
+            State::Dead => hud::draw_dead(&name, game.elapsed),
         }
-        draw_text(
-            "ZQSD : bouger | Shift : sprint | R : regenerer | G : zone morte",
-            10.0,
-            20.0,
-            24.0,
-            WHITE,
-        );
 
         next_frame().await
     }

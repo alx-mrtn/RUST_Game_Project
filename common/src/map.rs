@@ -1,6 +1,6 @@
 use macroquad::prelude::*;
 
-pub const TILE: f32 = 30.0; // taille d'une case en pixels (= taille de la texture)
+pub const TILE: f32 = 32.0; // taille d'une case en pixels (= taille des textures PNG)
 
 // Taille de la carte, indépendante de la fenêtre
 const MAP_COLS: i32 = 100;
@@ -19,6 +19,7 @@ const LOOP_CHANCE: f32 = 0.5; // chance de relier deux salles voisines en plus (
 enum Tile {
     Wall,
     Floor,
+    Crate, // caisse posée dans une salle : solide comme un mur
 }
 
 #[derive(Clone, Copy)]
@@ -48,7 +49,8 @@ pub struct Map {
     rows: i32,
     tiles: Vec<Tile>, // cols * rows cases, rangées ligne par ligne
     rooms: Vec<Room>,
-    texture: Texture2D,
+    variants: Vec<u8>, // numéro de texture (0, 1 ou 2) de chaque case
+    textures: Textures,
 }
 
 impl Map {
@@ -59,7 +61,8 @@ impl Map {
             rows: MAP_ROWS,
             tiles: Vec::new(),
             rooms: Vec::new(),
-            texture: make_brick_texture(),
+            variants: Vec::new(),
+            textures: Textures::load(),
         };
         map.regenerate();
         map
@@ -146,6 +149,17 @@ impl Map {
         }
 
         self.add_cover();
+
+        // Variante de texture de chaque case, tirée UNE seule fois ici :
+        // elle ne change donc pas d'une frame à l'autre.
+        self.variants = self
+            .tiles
+            .iter()
+            .map(|t| match t {
+                Tile::Wall => pick_variant(0.70, 0.86),
+                _ => pick_variant(0.76, 0.92),
+            })
+            .collect();
     }
 
     fn random_size_room_at_random_place(&self) -> Room {
@@ -222,7 +236,7 @@ impl Map {
                 }
                 if self.all_neighbors_floor(x, y) {
                     let i = (y * self.cols + x) as usize;
-                    self.tiles[i] = Tile::Wall;
+                    self.tiles[i] = Tile::Crate;
                 }
             }
         }
@@ -256,12 +270,12 @@ impl Map {
     // 3. Requêtes sur la grille
     // ---------------------------------------------------------------
 
-    /// Une case hors de la carte compte comme un mur.
+    /// Vrai si la case est solide (mur ou caisse). Hors de la carte, c'est un mur.
     fn is_wall(&self, x: i32, y: i32) -> bool {
         if x < 0 || y < 0 || x >= self.cols || y >= self.rows {
             return true;
         }
-        self.tiles[(y * self.cols + x) as usize] == Tile::Wall
+        self.tiles[(y * self.cols + x) as usize] != Tile::Floor
     }
 
     /// Taille totale de la carte en pixels (sert à borner la caméra).
@@ -331,7 +345,7 @@ impl Map {
     }
 
     // ---------------------------------------------------------------
-    // 4. Rendu : une texture par case de mur, seulement dans la vue
+    // 4. Rendu : sol, murs et caisses, seulement dans la vue
     // ---------------------------------------------------------------
     /// `view` = zone du monde visible à l'écran (en pixels monde).
     pub fn draw(&self, view: Rect) {
@@ -342,8 +356,18 @@ impl Map {
 
         for y in y0..y1 {
             for x in x0..x1 {
-                if self.is_wall(x, y) {
-                    draw_texture(&self.texture, x as f32 * TILE, y as f32 * TILE, WHITE);
+                let i = (y * self.cols + x) as usize;
+                let v = self.variants[i] as usize;
+                let (px, py) = (x as f32 * TILE, y as f32 * TILE);
+
+                match self.tiles[i] {
+                    Tile::Wall => draw_texture(&self.textures.walls[v], px, py, WHITE),
+                    Tile::Floor => draw_texture(&self.textures.floors[v], px, py, WHITE),
+                    Tile::Crate => {
+                        // la caisse est posée sur un sol normal
+                        draw_texture(&self.textures.floors[0], px, py, WHITE);
+                        draw_texture(&self.textures.crate_tex, px, py, WHITE);
+                    }
                 }
             }
         }
@@ -357,27 +381,48 @@ fn circle_hits_rect(c: Vec2, radius: f32, r: &Rect) -> bool {
     (c - closest).length_squared() < radius * radius
 }
 
-/// Texture de brique dessinée par code (remplaçable par load_texture).
-fn make_brick_texture() -> Texture2D {
-    let size = TILE as u16;
-    let mut img = Image::gen_image_color(size, size, BLACK);
+/// Textures PNG, intégrées au programme à la compilation (include_bytes!) :
+/// le jeu marche quel que soit le dossier d'où on le lance, et quand tu retouches
+/// un PNG dans Aseprite, le prochain `cargo run` le reprend automatiquement.
+struct Textures {
+    floors: [Texture2D; 3],
+    walls: [Texture2D; 3],
+    crate_tex: Texture2D,
+}
 
-    for y in 0..size as u32 {
-        for x in 0..size as u32 {
-            let offset = if (y / 8) % 2 == 0 { 0 } else { 8 };
-            let is_joint = y % 8 == 0 || (x + offset) % 16 == 0;
-
-            let color = if is_joint {
-                Color::from_rgba(60, 60, 60, 255)
-            } else {
-                let n = rand::gen_range(0u8, 25);
-                Color::from_rgba(140 + n, 70 + n / 2, 50, 255)
-            };
-            img.set_pixel(x, y, color);
+impl Textures {
+    fn load() -> Self {
+        Self {
+            floors: [
+                load_png(include_bytes!("../assets/floor_1.png")),
+                load_png(include_bytes!("../assets/floor_2.png")),
+                load_png(include_bytes!("../assets/floor_3.png")),
+            ],
+            walls: [
+                load_png(include_bytes!("../assets/wall_1.png")),
+                load_png(include_bytes!("../assets/wall_2.png")),
+                load_png(include_bytes!("../assets/wall_3.png")),
+            ],
+            crate_tex: load_png(include_bytes!("../assets/crate.png")),
         }
     }
+}
 
-    let tex = Texture2D::from_image(&img);
-    tex.set_filter(FilterMode::Nearest);
+fn load_png(bytes: &[u8]) -> Texture2D {
+    let tex = Texture2D::from_file_with_format(bytes, None);
+    tex.set_filter(FilterMode::Nearest); // pixels nets, pas de flou
     tex
+}
+
+/// Tire une variante : 0 avec la probabilité `a`, 1 jusqu'à `b`, sinon 2.
+/// La variante 0 est la plus courante, les autres sont plus rares (plus naturel).
+fn pick_variant(a: f32, b: f32) -> u8 {
+    let r = rand::gen_range(0.0, 1.0);
+    if r < a {
+        0
+    } else if r < b {
+        1
+    } else {
+        2
+    }
 }
