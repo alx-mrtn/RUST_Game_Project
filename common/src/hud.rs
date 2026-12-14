@@ -1,5 +1,6 @@
 // HUD, menus et écrans : tout est dessiné en coordonnées ÉCRAN.
 // Police par défaut de macroquad : on évite les accents (elle les gère mal).
+use crate::weapon::MAX_CHARGES;
 use macroquad::prelude::*;
 
 pub const NAME_MAX: usize = 12; // longueur maximale du nom de l'agent
@@ -135,6 +136,8 @@ pub fn draw_commands() {
     let lines = [
         "ZQSD : se deplacer",
         "Shift : sprint",
+        "Souris : viser | Clic gauche : tirer (6 charges)",
+        "E (maintenu) : desamorcer la bombe",
         "Echap : pause / reprendre",
         "R : recommencer",
         "G : afficher la zone morte de la camera",
@@ -171,21 +174,77 @@ pub fn draw_name_entry(name: &str) {
 
 // ---------- HUD pendant la partie ----------
 
-pub fn draw_playing(name: &str, mode: &str, elapsed: f32) {
+pub fn draw_playing(
+    name: &str,
+    mode: &str,
+    elapsed: f32,
+    countdown: Option<f32>,
+    charges: (u32, f32),
+) {
     // bandeau du haut
     draw_rectangle(0.0, 0.0, screen_width(), 36.0, Color::new(0.0, 0.0, 0.0, 0.5));
     draw_text(&format!("Agent : {name}"), 12.0, 25.0, 26.0, WHITE);
     text_centered(mode, 25.0, 22, LIGHTGRAY);
-    text_right(&format!("Temps : {elapsed:.1} s"), 12.0, 25.0, 26, WHITE);
+
+    match countdown {
+        // mode bombe : compte à rebours, rouge clignotant sous 30 secondes
+        Some(t) => {
+            let urgent = t < 30.0 && (get_time() * 4.0) as i64 % 2 == 0;
+            let color = if urgent { RED } else { WHITE };
+            text_right(&format!("Explosion : {} s", t.ceil() as i32), 12.0, 25.0, 26, color);
+        }
+        None => text_right(&format!("Temps : {elapsed:.1} s"), 12.0, 25.0, 26, WHITE),
+    }
 
     // aide en bas à gauche
     draw_text(
-        "ZQSD : bouger | Shift : sprint | R : recommencer | Echap : pause | G : zone",
+        "ZQSD : bouger | Shift : sprint | Clic : tirer",
+        12.0,
+        screen_height() - 34.0,
+        20.0,
+        WHITE,
+    );
+    draw_text(
+        "E : desamorcer | R : recommencer | Echap : pause",
         12.0,
         screen_height() - 12.0,
         20.0,
         WHITE,
     );
+
+    draw_charges(charges.0, charges.1);
+}
+
+/// Les charges de l'arme, en bas à droite : une case pleine par charge disponible,
+/// la suivante se remplit peu à peu pendant la recharge.
+fn draw_charges(charges: u32, progress: f32) {
+    let (w, h, gap) = (22.0, 12.0, 6.0);
+    let n = MAX_CHARGES as f32;
+    let total = n * w + (n - 1.0) * gap;
+    let x0 = screen_width() - total - 14.0;
+    let y = screen_height() - 28.0;
+
+    draw_text("CHARGES", x0, y - 6.0, 18.0, LIGHTGRAY);
+    for i in 0..MAX_CHARGES {
+        let x = x0 + i as f32 * (w + gap);
+        draw_rectangle(x, y, w, h, Color::new(0.0, 0.0, 0.0, 0.55));
+        if i < charges {
+            draw_rectangle(x + 1.0, y + 1.0, w - 2.0, h - 2.0, YELLOW);
+        } else if i == charges {
+            draw_rectangle(x + 1.0, y + 1.0, (w - 2.0) * progress, h - 2.0, Color::new(1.0, 0.6, 0.1, 0.85));
+        }
+        draw_rectangle_lines(x, y, w, h, 1.0, WHITE);
+    }
+}
+
+/// Viseur à la place du curseur de la souris.
+pub fn draw_crosshair() {
+    let (x, y) = mouse_position();
+    draw_circle_lines(x, y, 9.0, 1.5, WHITE);
+    draw_circle(x, y, 1.5, WHITE);
+    for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+        draw_line(x + dx * 12.0, y + dy * 12.0, x + dx * 17.0, y + dy * 17.0, 1.5, WHITE);
+    }
 }
 
 // ---------- pause ----------
@@ -199,11 +258,22 @@ pub fn draw_pause(items: &[String], selected: usize) {
 
 // ---------- écran de mort ----------
 
-pub fn draw_dead(name: &str, elapsed: f32) {
+pub fn draw_dead(title: &str, name: &str, elapsed: f32) {
     veil(0.65);
     let cy = screen_height() / 2.0;
 
-    text_centered("VOUS ETES MORT", cy - 10.0, 70, RED);
+    text_centered(title, cy - 10.0, 56, RED);
     text_centered(&format!("Agent {name} - survie : {elapsed:.1} s"), cy + 40.0, 30, WHITE);
+    text_centered("R : rejouer   |   Echap : menu", cy + 90.0, 26, LIGHTGRAY);
+}
+
+// ---------- écran de victoire ----------
+
+pub fn draw_won(name: &str, elapsed: f32) {
+    veil(0.65);
+    let cy = screen_height() / 2.0;
+
+    text_centered("BOMBE DESAMORCEE", cy - 10.0, 56, GREEN);
+    text_centered(&format!("Agent {name} - mission accomplie en {elapsed:.1} s"), cy + 40.0, 28, WHITE);
     text_centered("R : rejouer   |   Echap : menu", cy + 90.0, 26, LIGHTGRAY);
 }
