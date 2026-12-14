@@ -19,6 +19,7 @@ const BOMB_CLEARANCE: f32 = 100.0; // aucun garde n'apparaît à moins de ça de
 enum EnemyType {
     Classic,
     LongRange,
+    Patrol,
 }
 
 struct Enemy {
@@ -26,6 +27,10 @@ struct Enemy {
     direction: Vec2,
     turn_speed: f32,
     enemy_type: EnemyType,
+    patrol_points: Vec<Vec2>,
+    patrol_pause: f32,
+    patrol_route: Vec<Vec2>,
+    patrol_route_index: usize,
 }
 
 impl Enemy {
@@ -40,6 +45,10 @@ impl Enemy {
             direction: Vec2::ZERO,
             turn_speed: TURN_SPEED * turn_direction,
             enemy_type: EnemyType::Classic,
+            patrol_points: Vec::new(),
+            patrol_pause: 0.0,
+            patrol_route: Vec::new(),
+            patrol_route_index: 0,
         };
         loop {
             let angle = rand::gen_range(0.0, std::f32::consts::TAU);
@@ -50,15 +59,92 @@ impl Enemy {
         }
     }
 
-    fn update(&mut self, delta_time: f32) {
-        let angle = self.direction.y.atan2(self.direction.x) + self.rotation_speed() * delta_time;
+    fn update(&mut self, delta_time: f32, map: &Map) {
+        if self.enemy_type == EnemyType::Patrol {
+            self.update_patrol(delta_time, map);
+        } else {
+            self.rotate(delta_time);
+        }
+    }
+
+    fn rotate(&mut self, delta_time: f32) {
+        let angle =
+            self.direction.y.atan2(self.direction.x) + self.rotation_speed() * delta_time;
         self.direction = vec2(angle.cos(), angle.sin());
+    }
+
+    fn update_patrol(&mut self, delta_time: f32, map: &Map) {
+        if self.patrol_route.is_empty() {
+            return;
+        }
+
+        if self.patrol_pause > 0.0 {
+            self.patrol_pause = (self.patrol_pause - delta_time).max(0.0);
+            if self.patrol_pause == 0.0 {
+                let next_target = self.patrol_route[self.patrol_route_index];
+                let next_direction = (next_target - self.pos).normalize_or_zero();
+                if next_direction != Vec2::ZERO {
+                    self.direction = next_direction;
+                }
+            }
+            return;
+        }
+
+        let target = self.patrol_route[self.patrol_route_index];
+        let offset = target - self.pos;
+        let distance = offset.length();
+        let movement_distance = PATROL_SPEED * delta_time;
+        if distance <= movement_distance {
+            let remaining_movement = movement_distance - distance;
+            self.pos = target;
+            self.patrol_route_index =
+                (self.patrol_route_index + 1) % self.patrol_route.len();
+            if self.patrol_points
+                .iter()
+                .any(|point| (*point - target).length_squared() < 4.0)
+            {
+                self.patrol_pause = PATROL_PAUSE_DURATION;
+            }
+            if remaining_movement > 0.0
+                && self.patrol_route_index < self.patrol_route.len()
+            {
+                let next_target = self.patrol_route[self.patrol_route_index];
+                let next_direction = (next_target - target).normalize_or_zero();
+                if next_direction != Vec2::ZERO {
+                    self.pos += next_direction * remaining_movement;
+                    self.direction = next_direction;
+                }
+            }
+            return;
+        }
+
+        let movement_direction = offset.normalize();
+        let movement_distance = PATROL_SPEED * delta_time;
+        let movement = if distance <= movement_distance {
+            offset
+        } else {
+            movement_direction * movement_distance
+        };
+        let before = self.pos;
+        let try_x = vec2(self.pos.x + movement.x, self.pos.y);
+        if !map.hits_circle(try_x, RADIUS) {
+            self.pos.x = try_x.x;
+        }
+        let try_y = vec2(self.pos.x, self.pos.y + movement.y);
+        if !map.hits_circle(try_y, RADIUS) {
+            self.pos.y = try_y.y;
+        }
+        let actual_movement = self.pos - before;
+        if actual_movement != Vec2::ZERO {
+            self.direction = actual_movement.normalize();
+        }
     }
 
     fn rotation_speed(&self) -> f32 {
         match self.enemy_type {
             EnemyType::Classic => self.turn_speed,
             EnemyType::LongRange => self.turn_speed * 0.5,
+            EnemyType::Patrol => self.turn_speed,
         }
     }
 
@@ -74,6 +160,19 @@ impl Enemy {
     fn sees_position(&self, position: Vec2) -> bool {
         let offset = position - self.pos;
         let distance_squared = offset.length_squared();
+
+        if self.enemy_type == EnemyType::Patrol {
+            if distance_squared == 0.0 {
+                return true;
+            }
+            let distance = distance_squared.sqrt();
+            if distance > PATROL_VISION_LENGTH {
+                return false;
+            }
+            return self.direction.dot(offset)
+                >= PATROL_VISION_HALF_ANGLE.cos() * distance;
+        }
+
         let vision_length = self.vision_length();
         if distance_squared > vision_length * vision_length || distance_squared == 0.0 {
             return false;
@@ -86,6 +185,7 @@ impl Enemy {
         match self.enemy_type {
             EnemyType::Classic => VISION_LENGTH,
             EnemyType::LongRange => LONG_VISION_LENGTH,
+            EnemyType::Patrol => PATROL_VISION_LENGTH,
         }
     }
 
@@ -93,6 +193,7 @@ impl Enemy {
         match self.enemy_type {
             EnemyType::Classic => VISION_HALF_ANGLE,
             EnemyType::LongRange => LONG_VISION_HALF_ANGLE,
+            EnemyType::Patrol => PATROL_VISION_HALF_ANGLE,
         }
     }
 
@@ -100,11 +201,35 @@ impl Enemy {
         let color = match self.enemy_type {
             EnemyType::Classic => RED,
             EnemyType::LongRange => Color::from_rgba(150, 0, 0, 255),
+            EnemyType::Patrol => ORANGE,
         };
         draw_circle(self.pos.x, self.pos.y, RADIUS, color);
     }
 
     fn draw_vision(&self, map: &Map) {
+        if self.enemy_type == EnemyType::Patrol {
+            let start_angle = self.direction.y.atan2(self.direction.x)
+                - PATROL_VISION_HALF_ANGLE;
+            let angle_step =
+                PATROL_VISION_HALF_ANGLE * 2.0 / VISION_SEGMENTS as f32;
+            let mut previous_point = map.raycast(
+                self.pos,
+                vec2(start_angle.cos(), start_angle.sin()),
+                PATROL_VISION_LENGTH,
+            );
+            let color = Color::from_rgba(255, 170, 70, 100);
+
+            for segment in 1..=VISION_SEGMENTS {
+                let angle = start_angle + angle_step * segment as f32;
+                let direction = vec2(angle.cos(), angle.sin());
+                let next_point =
+                    map.raycast(self.pos, direction, PATROL_VISION_LENGTH);
+                draw_triangle(self.pos, previous_point, next_point, color);
+                previous_point = next_point;
+            }
+            return;
+        }
+
         let vision_length = self.vision_length();
         let vision_half_angle = self.vision_half_angle();
         let start_angle = self.direction.y.atan2(self.direction.x) - vision_half_angle;
@@ -114,6 +239,7 @@ impl Enemy {
         let color = match self.enemy_type {
             EnemyType::Classic => Color::from_rgba(255, 70, 70, 100),
             EnemyType::LongRange => Color::from_rgba(150, 40, 40, 100),
+            EnemyType::Patrol => Color::from_rgba(255, 170, 70, 100),
         };
 
         for segment in 1..=VISION_SEGMENTS {
@@ -137,9 +263,9 @@ impl Enemies {
         }
     }
 
-    pub fn update(&mut self, delta_time: f32) {
+    pub fn update(&mut self, delta_time: f32, map: &Map) {
         for enemy in &mut self.enemies {
-            enemy.update(delta_time);
+            enemy.update(delta_time, map);
         }
     }
 
@@ -260,14 +386,89 @@ fn long_range_enemy_count(total: usize) -> usize {
     total * 30 / 100
 }
 
-fn assign_enemy_types(enemies: &mut [Enemy]) {
-    let long_range_count = long_range_enemy_count(enemies.len());
+fn generate_patrol(map: &Map, start: Vec2) -> Vec<Vec2> {
+    for _ in 0..500 {
+        let mut points = vec![start];
+
+        for _ in 0..3 {
+            let mut candidate = None;
+            for _ in 0..200 {
+                let Some(next) = map.random_walkable_position(RADIUS) else {
+                    break;
+                };
+                let separated = points
+                    .iter()
+                    .all(|point| (*point - next).length() >= PATROL_POINT_DISTANCE);
+                let distance = (next - *points.last().unwrap()).length();
+                if separated
+                    && distance >= PATROL_POINT_DISTANCE * 0.75
+                    && distance <= PATROL_POINT_DISTANCE * 2.0
+                    && map.shortest_path(*points.last().unwrap(), next).is_some()
+                {
+                    candidate = Some(next);
+                    break;
+                }
+            }
+
+            let Some(next) = candidate else {
+                break;
+            };
+            points.push(next);
+        }
+
+        if points.len() == 4
+            && map.shortest_path(*points.last().unwrap(), start).is_some()
+        {
+            return points;
+        }
+    }
+
+    vec![start]
+}
+
+fn assign_enemy_types(enemies: &mut [Enemy], map: &Map) {
+    let specialty_count = long_range_enemy_count(enemies.len());
     let mut candidates: Vec<usize> = (0..enemies.len()).collect();
 
-    for _ in 0..long_range_count {
+    for _ in 0..specialty_count {
         let choice = rand::gen_range(0, candidates.len() as i32) as usize;
         let enemy_index = candidates.swap_remove(choice);
         enemies[enemy_index].enemy_type = EnemyType::LongRange;
+    }
+
+    for _ in 0..specialty_count {
+        if candidates.is_empty() {
+            break;
+        }
+        let choice = rand::gen_range(0, candidates.len() as i32) as usize;
+        let enemy_index = candidates.swap_remove(choice);
+        enemies[enemy_index].enemy_type = EnemyType::Patrol;
+        enemies[enemy_index].patrol_points =
+            generate_patrol(map, enemies[enemy_index].pos);
+        if enemies[enemy_index].patrol_points.len() == 4 {
+            let mut route = Vec::new();
+            for index in 0..4 {
+                let from = enemies[enemy_index].patrol_points[index];
+                let to = enemies[enemy_index].patrol_points[(index + 1) % 4];
+                let Some(mut segment) = map.shortest_path(from, to) else {
+                    route.clear();
+                    break;
+                };
+                if !route.is_empty() {
+                    segment.remove(0);
+                }
+                route.extend(segment);
+            }
+            if route.len() > 1 {
+                enemies[enemy_index].patrol_route = route;
+                enemies[enemy_index].patrol_route_index = 1;
+                let first = enemies[enemy_index].patrol_route[1];
+                enemies[enemy_index].direction =
+                    (first - enemies[enemy_index].pos).normalize_or_zero();
+            }
+        } else {
+            enemies[enemy_index].patrol_points = vec![enemies[enemy_index].pos];
+        }
     }
 }
 
@@ -282,6 +483,10 @@ mod tests {
             direction: vec2(1.0, 0.0),
             turn_speed: TURN_SPEED,
             enemy_type: EnemyType::Classic,
+            patrol_points: Vec::new(),
+            patrol_pause: 0.0,
+            patrol_route: Vec::new(),
+            patrol_route_index: 0,
         };
 
         assert!(enemy.sees_position(vec2(100.0, 0.0)));
@@ -296,10 +501,14 @@ mod tests {
             direction: vec2(1.0, 0.0),
             turn_speed: TURN_SPEED,
             enemy_type: EnemyType::Classic,
+            patrol_points: Vec::new(),
+            patrol_pause: 0.0,
+            patrol_route: Vec::new(),
+            patrol_route_index: 0,
         };
         let original_position = enemy.pos;
 
-        enemy.update(std::f32::consts::PI / 2.0 / TURN_SPEED);
+        enemy.rotate(std::f32::consts::PI / 2.0 / TURN_SPEED);
 
         assert_eq!(enemy.pos, original_position);
         assert!(enemy.direction.x.abs() < 0.0001);
@@ -335,10 +544,20 @@ mod tests {
             direction: vec2(1.0, 0.0),
             turn_speed: TURN_SPEED,
             enemy_type: EnemyType::Classic,
+            patrol_points: Vec::new(),
+            patrol_pause: 0.0,
+            patrol_route: Vec::new(),
+            patrol_route_index: 0,
         };
         let long_range = Enemy {
             enemy_type: EnemyType::LongRange,
-            ..classic
+            pos: classic.pos,
+            direction: classic.direction,
+            turn_speed: classic.turn_speed,
+            patrol_points: Vec::new(),
+            patrol_pause: 0.0,
+            patrol_route: Vec::new(),
+            patrol_route_index: 0,
         };
 
         assert_eq!(classic.vision_length(), VISION_LENGTH);
@@ -353,13 +572,51 @@ mod tests {
             direction: vec2(1.0, 0.0),
             turn_speed: TURN_SPEED,
             enemy_type: EnemyType::Classic,
+            patrol_points: Vec::new(),
+            patrol_pause: 0.0,
+            patrol_route: Vec::new(),
+            patrol_route_index: 0,
         };
         let long_range = Enemy {
             enemy_type: EnemyType::LongRange,
-            ..classic
+            pos: classic.pos,
+            direction: classic.direction,
+            turn_speed: classic.turn_speed,
+            patrol_points: Vec::new(),
+            patrol_pause: 0.0,
+            patrol_route: Vec::new(),
+            patrol_route_index: 0,
         };
 
         assert_eq!(classic.rotation_speed(), TURN_SPEED);
         assert_eq!(long_range.rotation_speed(), TURN_SPEED * 0.5);
+    }
+
+    #[test]
+    fn patrol_enemy_has_forward_cone_vision() {
+        let patrol = Enemy {
+            pos: Vec2::ZERO,
+            direction: vec2(1.0, 0.0),
+            turn_speed: TURN_SPEED,
+            enemy_type: EnemyType::Patrol,
+            patrol_points: Vec::new(),
+            patrol_pause: 0.0,
+            patrol_route: Vec::new(),
+            patrol_route_index: 0,
+        };
+
+        assert!(patrol.sees_position(vec2(100.0, 10.0)));
+        assert!(!patrol.sees_position(vec2(100.0, 100.0)));
+        assert!(!patrol.sees_position(vec2(-50.0, 0.0)));
+        assert!(!patrol.sees_position(vec2(PATROL_VISION_LENGTH + 1.0, 0.0)));
+    }
+
+    #[test]
+    fn patrol_enemy_starts_towards_its_first_movement_point() {
+        let start = vec2(100.0, 100.0);
+        let first = vec2(280.0, 100.0);
+        let direction = (first - start).normalize_or_zero();
+
+        assert_eq!(direction, vec2(1.0, 0.0));
     }
 }
