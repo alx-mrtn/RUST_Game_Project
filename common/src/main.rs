@@ -8,6 +8,7 @@ mod game;
 mod hud;
 mod map;
 mod player;
+mod weapon;
 
 use game::{Event, Game, Mode, draw_dead_zone};
 use hud::MenuNav;
@@ -60,6 +61,7 @@ async fn main() {
     let mut name = String::new(); // survit aux parties : on ne retape pas son nom
     let mut name_next = State::Playing; // où aller une fois le nom validé
     let mut show_zone = false;
+    let mut cursor_hidden = false;
     let mut end_title = "VOUS ETES MORT"; // texte de l'écran de défaite
 
     loop {
@@ -194,6 +196,13 @@ async fn main() {
             }
         }
 
+        // Curseur système caché en jeu (remplacé par le viseur), visible dans les menus
+        let hide_cursor = state == State::Playing;
+        if hide_cursor != cursor_hidden {
+            show_mouse(!hide_cursor);
+            cursor_hidden = hide_cursor;
+        }
+
         // --- Rendu monde (coordonnées monde) : seulement quand une partie existe ---
         if matches!(state, State::Playing | State::Paused | State::Dead | State::Won) {
             clear_background(LIGHTGRAY);
@@ -211,12 +220,10 @@ async fn main() {
             State::Menu => hud::draw_main_menu(&main_items(mode), nav.selected, &name),
             State::EnterName => hud::draw_name_entry(&name),
             State::Commands => hud::draw_commands(),
-            State::Playing => hud::draw_playing(
-                &name,
-                mode.label(),
-                game.elapsed,
-                game.countdown(),
-            ),
+            State::Playing => {
+                hud::draw_playing(&name, mode.label(), game.elapsed, game.countdown(), game.charges());
+                hud::draw_crosshair();
+            }
             State::Paused => hud::draw_pause(&pause_items(), nav.selected),
             State::Dead => hud::draw_dead(end_title, &name, game.elapsed),
             State::Won => hud::draw_won(&name, game.elapsed),

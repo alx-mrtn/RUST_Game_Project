@@ -1,5 +1,6 @@
 // HUD, menus et écrans : tout est dessiné en coordonnées ÉCRAN.
 // Police par défaut de macroquad : on évite les accents (elle les gère mal).
+use crate::weapon::MAX_CHARGES;
 use macroquad::prelude::*;
 
 pub const NAME_MAX: usize = 12; // longueur maximale du nom de l'agent
@@ -135,6 +136,7 @@ pub fn draw_commands() {
     let lines = [
         "ZQSD : se deplacer",
         "Shift : sprint",
+        "Souris : viser | Clic gauche : tirer (6 charges)",
         "E (maintenu) : desamorcer la bombe",
         "Echap : pause / reprendre",
         "R : recommencer",
@@ -177,6 +179,7 @@ pub fn draw_playing(
     mode: &str,
     elapsed: f32,
     countdown: Option<f32>,
+    charges: (u32, f32),
 ) {
     // bandeau du haut
     draw_rectangle(0.0, 0.0, screen_width(), 36.0, Color::new(0.0, 0.0, 0.0, 0.5));
@@ -195,12 +198,53 @@ pub fn draw_playing(
 
     // aide en bas à gauche
     draw_text(
-        "ZQSD : bouger | Shift : sprint | E : desamorcer | R : recommencer | Echap : pause",
+        "ZQSD : bouger | Shift : sprint | Clic : tirer",
+        12.0,
+        screen_height() - 34.0,
+        20.0,
+        WHITE,
+    );
+    draw_text(
+        "E : desamorcer | R : recommencer | Echap : pause",
         12.0,
         screen_height() - 12.0,
         20.0,
         WHITE,
     );
+
+    draw_charges(charges.0, charges.1);
+}
+
+/// Les charges de l'arme, en bas à droite : une case pleine par charge disponible,
+/// la suivante se remplit peu à peu pendant la recharge.
+fn draw_charges(charges: u32, progress: f32) {
+    let (w, h, gap) = (22.0, 12.0, 6.0);
+    let n = MAX_CHARGES as f32;
+    let total = n * w + (n - 1.0) * gap;
+    let x0 = screen_width() - total - 14.0;
+    let y = screen_height() - 28.0;
+
+    draw_text("CHARGES", x0, y - 6.0, 18.0, LIGHTGRAY);
+    for i in 0..MAX_CHARGES {
+        let x = x0 + i as f32 * (w + gap);
+        draw_rectangle(x, y, w, h, Color::new(0.0, 0.0, 0.0, 0.55));
+        if i < charges {
+            draw_rectangle(x + 1.0, y + 1.0, w - 2.0, h - 2.0, YELLOW);
+        } else if i == charges {
+            draw_rectangle(x + 1.0, y + 1.0, (w - 2.0) * progress, h - 2.0, Color::new(1.0, 0.6, 0.1, 0.85));
+        }
+        draw_rectangle_lines(x, y, w, h, 1.0, WHITE);
+    }
+}
+
+/// Viseur à la place du curseur de la souris.
+pub fn draw_crosshair() {
+    let (x, y) = mouse_position();
+    draw_circle_lines(x, y, 9.0, 1.5, WHITE);
+    draw_circle(x, y, 1.5, WHITE);
+    for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+        draw_line(x + dx * 12.0, y + dy * 12.0, x + dx * 17.0, y + dy * 17.0, 1.5, WHITE);
+    }
 }
 
 // ---------- pause ----------
