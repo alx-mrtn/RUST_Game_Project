@@ -3,22 +3,27 @@ use crate::player::{Player, RADIUS as PLAYER_RADIUS};
 use crate::weapon::Shot;
 use macroquad::prelude::*;
 
+const BOMB_CLEARANCE: f32 = 100.0;
+
 const ENEMY_COUNT: usize = 10;
 pub const RADIUS: f32 = 12.0;
 const COLLISION_MARGIN: f32 = 2.0;
 const VISION_LENGTH: f32 = 200.0;
 const VISION_HALF_ANGLE: f32 = std::f32::consts::PI / 6.0;
 const VISION_SEGMENTS: usize = 32;
+
 const TURN_SPEED: f32 = 0.75;
+
 const SPAWN_DISTANCE: f32 = 150.0;
 const SPAWN_DISTANCE_FROM_PLAYER: f32 = 350.0; // zone d'entrée : aucun garde à moins de ça
 const LONG_VISION_LENGTH: f32 = 400.0;
 const LONG_VISION_HALF_ANGLE: f32 = std::f32::consts::PI / 18.0;
-const BOMB_CLEARANCE: f32 = 100.0; // aucun garde n'apparaît à moins de ça de la bombe
-const PATROL_SPEED: f32 = 60.0;
-const PATROL_PAUSE_DURATION: f32 = 1.0;
-const PATROL_VISION_LENGTH: f32 = 260.0;
-const PATROL_VISION_HALF_ANGLE: f32 = std::f32::consts::PI / 6.0;
+
+const PATROL_SPEED: f32 = 45.0;
+const PATROL_TURN_SPEED: f32 = 3.5;
+const PATROL_DIRECTION_PAUSE_DURATION: f32 = 0.5;
+const PATROL_VISION_LENGTH: f32 = 200.0;
+const PATROL_VISION_HALF_ANGLE: f32 = std::f32::consts::PI / 18.0;
 const PATROL_POINT_DISTANCE: f32 = 140.0;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -28,6 +33,24 @@ enum EnemyType {
     Patrol,
 }
 
+fn rotate_towards(direction: &mut Vec2, target_direction: Vec2, delta_time: f32) {
+    if target_direction == Vec2::ZERO {
+        return;
+    }
+
+    let current_angle = direction.y.atan2(direction.x);
+    let target_angle = target_direction.y.atan2(target_direction.x);
+    let mut angle_delta = target_angle - current_angle;
+    angle_delta = ((angle_delta + std::f32::consts::PI)
+        % std::f32::consts::TAU)
+        - std::f32::consts::PI;
+
+    let max_turn = PATROL_TURN_SPEED * delta_time;
+    let turn = angle_delta.clamp(-max_turn, max_turn);
+    let angle = current_angle + turn;
+    *direction = vec2(angle.cos(), angle.sin());
+}
+
 struct Enemy {
     pos: Vec2,
     direction: Vec2,
@@ -35,6 +58,7 @@ struct Enemy {
     enemy_type: EnemyType,
     patrol_points: Vec<Vec2>,
     patrol_pause: f32,
+    patrol_point_index: usize,
     patrol_route: Vec<Vec2>,
     patrol_route_index: usize,
 }
@@ -53,6 +77,7 @@ impl Enemy {
             enemy_type: EnemyType::Classic,
             patrol_points: Vec::new(),
             patrol_pause: 0.0,
+            patrol_point_index: 0,
             patrol_route: Vec::new(),
             patrol_route_index: 0,
         };
@@ -85,13 +110,9 @@ impl Enemy {
 
         if self.patrol_pause > 0.0 {
             self.patrol_pause = (self.patrol_pause - delta_time).max(0.0);
-            if self.patrol_pause == 0.0 {
-                let next_target = self.patrol_route[self.patrol_route_index];
-                let next_direction = (next_target - self.pos).normalize_or_zero();
-                if next_direction != Vec2::ZERO {
-                    self.direction = next_direction;
-                }
-            }
+            let next_target = self.patrol_route[self.patrol_route_index];
+            let next_direction = (next_target - self.pos).normalize_or_zero();
+            rotate_towards(&mut self.direction, next_direction, delta_time);
             return;
         }
 
@@ -100,23 +121,20 @@ impl Enemy {
         let distance = offset.length();
         let movement_distance = PATROL_SPEED * delta_time;
         if distance <= movement_distance {
-            let remaining_movement = movement_distance - distance;
             self.pos = target;
             self.patrol_route_index = (self.patrol_route_index + 1) % self.patrol_route.len();
-            if self
+
+            if let Some(point_index) = self
                 .patrol_points
                 .iter()
-                .any(|point| (*point - target).length_squared() < 4.0)
+                .position(|point| (*point - target).length_squared() < 4.0)
             {
-                self.patrol_pause = PATROL_PAUSE_DURATION;
-            }
-            if remaining_movement > 0.0 && self.patrol_route_index < self.patrol_route.len() {
-                let next_target = self.patrol_route[self.patrol_route_index];
-                let next_direction = (next_target - target).normalize_or_zero();
-                if next_direction != Vec2::ZERO {
-                    self.pos += next_direction * remaining_movement;
-                    self.direction = next_direction;
-                }
+                self.patrol_point_index = point_index;
+                self.patrol_pause = if point_index == 1 || point_index == 3 {
+                    rand::gen_range(1.0, 2.0)
+                } else {
+                    PATROL_DIRECTION_PAUSE_DURATION
+                };
             }
             return;
         }
@@ -128,7 +146,6 @@ impl Enemy {
         } else {
             movement_direction * movement_distance
         };
-        let before = self.pos;
         let try_x = vec2(self.pos.x + movement.x, self.pos.y);
         if !map.hits_circle(try_x, RADIUS) {
             self.pos.x = try_x.x;
@@ -137,10 +154,7 @@ impl Enemy {
         if !map.hits_circle(try_y, RADIUS) {
             self.pos.y = try_y.y;
         }
-        let actual_movement = self.pos - before;
-        if actual_movement != Vec2::ZERO {
-            self.direction = actual_movement.normalize();
-        }
+        rotate_towards(&mut self.direction, movement_direction, delta_time);
     }
 
     fn rotation_speed(&self) -> f32 {
@@ -538,6 +552,7 @@ fn assign_enemy_types(enemies: &mut [Enemy], map: &Map) {
             if route.len() > 1 {
                 enemies[enemy_index].patrol_route = route;
                 enemies[enemy_index].patrol_route_index = 1;
+                enemies[enemy_index].patrol_point_index = 1;
                 let first = enemies[enemy_index].patrol_route[1];
                 enemies[enemy_index].direction =
                     (first - enemies[enemy_index].pos).normalize_or_zero();
@@ -561,6 +576,7 @@ mod tests {
             enemy_type: EnemyType::Classic,
             patrol_points: Vec::new(),
             patrol_pause: 0.0,
+            patrol_point_index: 0,
             patrol_route: Vec::new(),
             patrol_route_index: 0,
         };
@@ -579,6 +595,7 @@ mod tests {
             enemy_type: EnemyType::Classic,
             patrol_points: Vec::new(),
             patrol_pause: 0.0,
+            patrol_point_index: 0,
             patrol_route: Vec::new(),
             patrol_route_index: 0,
         };
@@ -622,6 +639,7 @@ mod tests {
             enemy_type: EnemyType::Classic,
             patrol_points: Vec::new(),
             patrol_pause: 0.0,
+            patrol_point_index: 0,
             patrol_route: Vec::new(),
             patrol_route_index: 0,
         };
@@ -632,6 +650,7 @@ mod tests {
             turn_speed: classic.turn_speed,
             patrol_points: Vec::new(),
             patrol_pause: 0.0,
+            patrol_point_index: 0,
             patrol_route: Vec::new(),
             patrol_route_index: 0,
         };
@@ -650,6 +669,7 @@ mod tests {
             enemy_type: EnemyType::Classic,
             patrol_points: Vec::new(),
             patrol_pause: 0.0,
+            patrol_point_index: 0,
             patrol_route: Vec::new(),
             patrol_route_index: 0,
         };
@@ -660,6 +680,7 @@ mod tests {
             turn_speed: classic.turn_speed,
             patrol_points: Vec::new(),
             patrol_pause: 0.0,
+            patrol_point_index: 0,
             patrol_route: Vec::new(),
             patrol_route_index: 0,
         };
@@ -677,6 +698,7 @@ mod tests {
             enemy_type: EnemyType::Patrol,
             patrol_points: Vec::new(),
             patrol_pause: 0.0,
+            patrol_point_index: 0,
             patrol_route: Vec::new(),
             patrol_route_index: 0,
         };
