@@ -1,5 +1,6 @@
 // HUD, menus et écrans : tout est dessiné en coordonnées ÉCRAN.
 // Police par défaut de macroquad : on évite les accents (elle les gère mal).
+use crate::scores::{Entry, MAX_ENTRIES};
 use crate::weapon::MAX_CHARGES;
 use macroquad::prelude::*;
 
@@ -215,6 +216,7 @@ pub fn draw_playing(
     mode: &str,
     elapsed: f32,
     countdown: Option<f32>,
+    guards_left: Option<usize>,
     charges: (u32, f32),
 ) {
     // bandeau du haut
@@ -241,7 +243,14 @@ pub fn draw_playing(
                 color,
             );
         }
-        None => text_right(&format!("Temps : {elapsed:.1} s"), 12.0, 25.0, 26, WHITE),
+        // mode élimination : gardes restants et temps écoulé
+        None => {
+            let text = match guards_left {
+                Some(n) => format!("Gardes : {n}   Temps : {elapsed:.1} s"),
+                None => format!("Temps : {elapsed:.1} s"),
+            };
+            text_right(&text, 12.0, 25.0, 26, WHITE);
+        }
     }
 
     // aide en bas à gauche
@@ -335,16 +344,52 @@ pub fn draw_dead(title: &str, name: &str, elapsed: f32) {
 
 // ---------- écran de victoire ----------
 
-pub fn draw_won(name: &str, elapsed: f32) {
+pub fn draw_won(title: &str, name: &str, elapsed: f32, rank: Option<usize>) {
     veil(0.65);
     let cy = screen_height() / 2.0;
 
-    text_centered("BOMBE DESAMORCEE", cy - 10.0, 56, GREEN);
+    text_centered(title, cy - 10.0, 56, GREEN);
     text_centered(
         &format!("Agent {name} - mission accomplie en {elapsed:.1} s"),
         cy + 40.0,
         28,
         WHITE,
     );
-    text_centered("R : rejouer   |   Echap : menu", cy + 90.0, 26, LIGHTGRAY);
+    match rank {
+        Some(1) => text_centered("NOUVEAU RECORD !", cy + 80.0, 30, YELLOW),
+        Some(n) => text_centered(&format!("Classement : {n}"), cy + 80.0, 26, YELLOW),
+        None => {}
+    }
+    text_centered("R : rejouer   |   Echap : menu", cy + 125.0, 26, LIGHTGRAY);
+}
+
+// ---------- tableau des scores ----------
+
+pub fn draw_scores(defuse: &[Entry], kill: &[Entry]) {
+    text_centered("SCORES", 80.0, 60, WHITE);
+    text_centered("Meilleurs temps de victoire", 112.0, 22, GRAY);
+
+    let columns = [
+        ("Desamorcer la bombe", defuse, screen_width() * 0.27),
+        ("Eliminer les gardes", kill, screen_width() * 0.73),
+    ];
+    for (title, list, cx) in columns {
+        let d = measure_text(title, None, 28, 1.0);
+        draw_text(title, cx - d.width / 2.0, 170.0, 28.0, YELLOW);
+
+        if list.is_empty() {
+            let d = measure_text("Aucun score", None, 22, 1.0);
+            draw_text("Aucun score", cx - d.width / 2.0, 215.0, 22.0, GRAY);
+        }
+        for (i, e) in list.iter().take(MAX_ENTRIES).enumerate() {
+            let y = 210.0 + i as f32 * 32.0;
+            let color = if i == 0 { YELLOW } else { WHITE };
+            draw_text(&format!("{}. {}", i + 1, e.name), cx - 150.0, y, 24.0, color);
+            let time = format!("{:.1} s", e.time);
+            let d = measure_text(&time, None, 24, 1.0);
+            draw_text(&time, cx + 150.0 - d.width, y, 24.0, color);
+        }
+    }
+
+    text_centered("Echap ou Entree : retour", screen_height() - 20.0, 20, GRAY);
 }

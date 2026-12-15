@@ -1,5 +1,6 @@
 use crate::map::{Map, TILE};
 use crate::player::{Player, RADIUS as PLAYER_RADIUS};
+use crate::weapon::Shot;
 use macroquad::prelude::*;
 
 const ENEMY_COUNT: usize = 10;
@@ -10,7 +11,7 @@ const VISION_HALF_ANGLE: f32 = std::f32::consts::PI / 6.0;
 const VISION_SEGMENTS: usize = 32;
 const TURN_SPEED: f32 = 0.75;
 const SPAWN_DISTANCE: f32 = 150.0;
-const SPAWN_DISTANCE_FROM_PLAYER: f32 = 180.0;
+const SPAWN_DISTANCE_FROM_PLAYER: f32 = 350.0; // zone d'entrée : aucun garde à moins de ça
 const LONG_VISION_LENGTH: f32 = 400.0;
 const LONG_VISION_HALF_ANGLE: f32 = std::f32::consts::PI / 18.0;
 const BOMB_CLEARANCE: f32 = 100.0; // aucun garde n'apparaît à moins de ça de la bombe
@@ -250,14 +251,55 @@ impl Enemy {
     }
 }
 
+/// Flaque de sang laissée par un garde abattu : juste une tache au sol, sans corps.
+struct Stain {
+    pos: Vec2,
+    angle: f32, // direction du tir : la tache s'étire dans ce sens
+}
+
+impl Stain {
+    /// Nombre aléatoire stable entre 0 et 1 pour (cette tache, point numéro i) :
+    /// pas de rand ici, sinon la forme changerait à chaque frame.
+    fn noise(&self, i: usize, salt: f32) -> f32 {
+        let x = self.pos.x * 12.9898 + self.pos.y * 78.233 + i as f32 * 37.719 + salt;
+        (x.sin() * 43758.547).fract().abs()
+    }
+
+    /// Un polygone irrégulier : des points autour du centre, à des rayons variés,
+    /// étirés dans le sens du tir. On le remplit en triangles depuis le centre.
+    fn blob(&self, size: f32, salt: f32, color: Color) {
+        const POINTS: usize = 11;
+        let forward = vec2(self.angle.cos(), self.angle.sin());
+        let side = vec2(-forward.y, forward.x);
+        let outline: Vec<Vec2> = (0..POINTS)
+            .map(|i| {
+                let t = i as f32 / POINTS as f32 * std::f32::consts::TAU;
+                let radius = size * (0.55 + 0.9 * self.noise(i, salt)); // 0.55 à 1.45
+                // 1.5 dans le sens du tir, 0.8 en travers : une tache allongée
+                self.pos + forward * (t.cos() * radius * 1.5) + side * (t.sin() * radius * 0.8)
+            })
+            .collect();
+        for i in 0..POINTS {
+            draw_triangle(self.pos, outline[i], outline[(i + 1) % POINTS], color);
+        }
+    }
+
+    fn draw(&self) {
+        self.blob(RADIUS * 1.1, 0.0, Color::new(0.30, 0.02, 0.02, 0.60));
+        self.blob(RADIUS * 0.6, 5.0, Color::new(0.45, 0.04, 0.04, 0.60));
+    }
+}
+
 pub struct Enemies {
     enemies: Vec<Enemy>,
+    stains: Vec<Stain>,
 }
 
 impl Enemies {
     pub fn new(map: &Map, player_start: Vec2) -> Self {
         Self {
             enemies: create_enemies(map, player_start, &[]),
+            stains: Vec::new(),
         }
     }
 
@@ -270,6 +312,41 @@ impl Enemies {
     pub fn regenerate(&mut self, map: &Map, player_start: Vec2) {
         let previous_positions: Vec<Vec2> = self.enemies.iter().map(|enemy| enemy.pos).collect();
         self.enemies = create_enemies(map, player_start, &previous_positions);
+        self.stains.clear();
+    }
+
+    /// Nombre de gardes encore vivants.
+    pub fn remaining(&self) -> usize {
+        self.enemies.len()
+    }
+
+    /// Applique un tir : le garde vivant le plus proche dont le cercle croise le segment
+    /// du tir est tué et laisse une flaque de sang. Renvoie true si quelqu'un a été touché.
+    pub fn shoot(&mut self, shot: &Shot) -> bool {
+        let reach = shot.length(); // le tir s'arrête au premier mur : rien au-delà n'est touché
+        let mut best: Option<(usize, f32)> = None;
+
+        for (index, enemy) in self.enemies.iter().enumerate() {
+            let to_enemy = enemy.pos - shot.origin;
+            let along = to_enemy.dot(shot.dir); // distance le long du tir
+            if along <= 0.0 || along > reach {
+                continue; // derrière le joueur, ou derrière le mur
+            }
+            let perpendicular = (to_enemy - shot.dir * along).length(); // écart à la ligne de tir
+            if perpendicular <= RADIUS && best.is_none_or(|(_, nearest)| along < nearest) {
+                best = Some((index, along));
+            }
+        }
+
+        let Some((index, _)) = best else {
+            return false;
+        };
+        let enemy = self.enemies.remove(index);
+        self.stains.push(Stain {
+            pos: enemy.pos,
+            angle: shot.dir.y.atan2(shot.dir.x),
+        });
+        true
     }
 
     pub fn detects_player(&self, player: &Player, map: &Map) -> bool {
@@ -279,6 +356,10 @@ impl Enemies {
     }
 
     pub fn draw(&self, map: &Map) {
+        // les flaques de sang au sol, sous les cônes de vision et les gardes
+        for stain in &self.stains {
+            stain.draw();
+        }
         for enemy in &self.enemies {
             enemy.draw_vision(map);
         }

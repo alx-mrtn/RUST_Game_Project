@@ -8,10 +8,12 @@ mod game;
 mod hud;
 mod map;
 mod player;
+mod scores;
 mod weapon;
 
 use game::{Event, Game, Mode, draw_dead_zone};
 use hud::MenuNav;
+use scores::Scores;
 
 /// Les écrans du jeu. Chaque état décide de ce qui est mis à jour et dessiné.
 #[derive(Clone, Copy, PartialEq)]
@@ -19,6 +21,7 @@ enum State {
     Menu,
     EnterName,
     Commands,
+    Scores,
     Playing,
     Paused,
     Dead,
@@ -31,6 +34,7 @@ fn main_items(mode: Mode) -> Vec<String> {
         format!("Mode : {}", mode.label()),
         "Changer de nom".to_string(),
         "Commandes".to_string(),
+        "Scores".to_string(),
         "Quitter".to_string(),
     ]
 }
@@ -63,6 +67,8 @@ async fn main() {
     let mut show_zone = false;
     let mut cursor_hidden = false;
     let mut end_title = "VOUS ETES MORT"; // texte de l'écran de défaite
+    let mut scores = Scores::load();
+    let mut win_rank: Option<usize> = None; // place de la dernière victoire dans le classement
 
     loop {
         // G : zone morte de la caméra (debug), seulement quand on voit le monde
@@ -105,6 +111,7 @@ async fn main() {
                             state = State::EnterName;
                         }
                         3 => state = State::Commands,
+                        4 => state = State::Scores,
                         _ => break, // Quitter : on sort de la boucle, la fenêtre se ferme
                     }
                 }
@@ -135,7 +142,7 @@ async fn main() {
                 }
             }
 
-            State::Commands => {
+            State::Commands | State::Scores => {
                 if is_key_pressed(KeyCode::Escape)
                     || is_key_pressed(KeyCode::Enter)
                     || is_mouse_button_pressed(MouseButton::Left)
@@ -164,7 +171,11 @@ async fn main() {
                             end_title = "LA BOMBE A EXPLOSE";
                             state = State::Dead;
                         }
-                        Event::Won => state = State::Won,
+                        Event::Won => {
+                            // victoire : le temps entre (ou pas) dans le classement du mode
+                            win_rank = scores.add(mode, &name, game.elapsed);
+                            state = State::Won;
+                        }
                     }
                 }
             }
@@ -225,19 +236,21 @@ async fn main() {
             State::Menu => hud::draw_main_menu(&main_items(mode), nav.selected, &name),
             State::EnterName => hud::draw_name_entry(&name),
             State::Commands => hud::draw_commands(),
+            State::Scores => hud::draw_scores(scores.list(Mode::Defuse), scores.list(Mode::Kill)),
             State::Playing => {
                 hud::draw_playing(
                     &name,
                     mode.label(),
                     game.elapsed,
                     game.countdown(),
+                    game.guards_left(),
                     game.charges(),
                 );
                 hud::draw_crosshair();
             }
             State::Paused => hud::draw_pause(&pause_items(), nav.selected),
             State::Dead => hud::draw_dead(end_title, &name, game.elapsed),
-            State::Won => hud::draw_won(&name, game.elapsed),
+            State::Won => hud::draw_won(mode.win_title(), &name, game.elapsed, win_rank),
         }
 
         next_frame().await
