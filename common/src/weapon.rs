@@ -21,8 +21,6 @@ const TRACER_TIME: f32 = 0.12;
 
 /// Un tir effectué : d'où il part, dans quelle direction, et où il s'arrête (premier mur).
 /// C'est ce qu'il faudra comparer aux positions des gardes pour savoir qui est touché.
-// Les champs seront lus quand les degats sur les gardes seront branches : retirer l'allow alors.
-#[allow(dead_code)]
 #[derive(Clone, Copy)]
 pub struct Shot {
     pub origin: Vec2,
@@ -30,7 +28,6 @@ pub struct Shot {
     pub end: Vec2,
 }
 
-#[allow(dead_code)]
 impl Shot {
     /// Distance parcourue avant le mur : un garde plus proche que ça peut être touché.
     pub fn length(&self) -> f32 {

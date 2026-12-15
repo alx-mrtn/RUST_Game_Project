@@ -51,6 +51,7 @@ pub struct Map {
     rows: i32,
     tiles: Vec<Tile>, // cols * rows cases, rangées ligne par ligne
     rooms: Vec<Room>,
+    start: Vec2,       // point d'arrivée du joueur (coin d'une salle à l'extrémité)
     bomb_pos: Vec2,    // centre (en pixels) de la bombe : un bloc de 2x2 cases
     variants: Vec<u8>, // numéro de texture (0, 1 ou 2) de chaque case
     textures: Textures,
@@ -64,6 +65,7 @@ impl Map {
             rows: MAP_ROWS,
             tiles: Vec::new(),
             rooms: Vec::new(),
+            start: Vec2::ZERO,
             bomb_pos: Vec2::ZERO,
             variants: Vec::new(),
             textures: Textures::load(),
@@ -153,6 +155,7 @@ impl Map {
         }
 
         self.add_cover();
+        self.place_start();
         self.place_bomb_site();
 
         // Variante de texture de chaque case, tirée UNE seule fois ici :
@@ -167,19 +170,57 @@ impl Map {
             .collect();
     }
 
+    /// Choisit où le joueur arrive : on s'infiltre par une entrée discrète, à l'extrémité
+    /// de la base, pas au milieu. On prend la salle la plus éloignée du centre de gravité
+    /// de toutes les salles, puis son coin le plus à l'extérieur.
+    fn place_start(&mut self) {
+        let n = self.rooms.len() as f32;
+        let (mut gx, mut gy) = (0.0, 0.0);
+        for r in &self.rooms {
+            let (cx, cy) = r.center();
+            gx += cx as f32 / n;
+            gy += cy as f32 / n;
+        }
+        let dist2 = |x: i32, y: i32| (x as f32 - gx).powi(2) + (y as f32 - gy).powi(2);
+
+        let entry = self
+            .rooms
+            .iter()
+            .max_by(|a, b| {
+                let (ax, ay) = a.center();
+                let (bx, by) = b.center();
+                dist2(ax, ay).total_cmp(&dist2(bx, by))
+            })
+            .copied()
+            .unwrap_or(self.rooms[0]);
+
+        // les 4 coins de la salle : on garde le plus loin du centre de la base
+        let (x0, y0, x1, y1) = (entry.x, entry.y, entry.x + entry.w - 1, entry.y + entry.h - 1);
+        let (cx, cy) = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+            .into_iter()
+            .max_by(|a, b| dist2(a.0, a.1).total_cmp(&dist2(b.0, b.1)))
+            .unwrap();
+        // un coin n'a jamais de caisse (add_cover exige 8 voisins libres), mais on s'en assure
+        self.carve(cx, cy);
+        self.start = vec2((cx as f32 + 0.5) * TILE, (cy as f32 + 0.5) * TILE);
+    }
+
     /// Choisit l'emplacement de la bombe : un bloc de 2x2 cases au centre de la salle
     /// la plus éloignée du point de départ. Les caisses éventuelles y sont retirées.
     /// La bombe ne bloque pas le passage (on peut marcher dessus), donc elle ne peut
     /// jamais boucher une porte ni isoler une partie de la carte.
     fn place_bomb_site(&mut self) {
-        let (sx, sy) = self.rooms[0].center();
+        // la salle la plus éloignée de l'entrée : la bombe est à l'autre bout de la base
+        let (sx, sy) = (self.start.x / TILE, self.start.y / TILE);
         let far = self
             .rooms
             .iter()
-            .skip(1)
-            .max_by_key(|r| {
-                let (cx, cy) = r.center();
-                (cx - sx).pow(2) + (cy - sy).pow(2)
+            .max_by(|a, b| {
+                let d = |r: &Room| {
+                    let (cx, cy) = r.center();
+                    (cx as f32 - sx).powi(2) + (cy as f32 - sy).powi(2)
+                };
+                d(a).total_cmp(&d(b))
             })
             .copied()
             .unwrap_or(self.rooms[0]);
@@ -318,10 +359,9 @@ impl Map {
         vec2(self.cols as f32 * TILE, self.rows as f32 * TILE)
     }
 
-    /// Centre (en pixels) de la première salle : point de départ du joueur.
+    /// Point d'arrivée du joueur : un coin de salle à l'extrémité de la carte.
     pub fn start_pos(&self) -> Vec2 {
-        let (cx, cy) = self.rooms[0].center();
-        vec2((cx as f32 + 0.5) * TILE, (cy as f32 + 0.5) * TILE)
+        self.start
     }
 
     /// Vrai si un cercle (centre + rayon) touche un mur.

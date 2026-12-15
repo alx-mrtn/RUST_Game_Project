@@ -30,6 +30,14 @@ impl Mode {
         }
     }
 
+    /// Titre de l'écran de victoire.
+    pub fn win_title(self) -> &'static str {
+        match self {
+            Mode::Defuse => "BOMBE DESAMORCEE",
+            Mode::Kill => "TOUS LES GARDES ELIMINES",
+        }
+    }
+
     pub fn toggle(self) -> Mode {
         match self {
             Mode::Defuse => Mode::Kill,
@@ -114,16 +122,21 @@ impl Game {
         // Arme : recharge, puis tir au clic gauche
         self.player.update_weapon(delta_time);
         if is_mouse_button_pressed(MouseButton::Left)
-            && let Some(_shot) = self.player.fire(&self.map)
+            && let Some(shot) = self.player.fire(&self.map)
         {
-            // Les dégâts sur les gardes se branchent ici, à partir de `_shot`
-            // (origine, direction et point d'arrivée au premier mur).
+            // Le tir tue le premier garde sur sa ligne (s'il y en a un avant le mur)
+            self.enemies.shoot(&shot);
         }
 
         self.elapsed += delta_time;
         self.enemies.update(delta_time, &self.map);
         if self.enemies.detects_player(&self.player, &self.map) {
             return Event::Spotted;
+        }
+
+        // Mode "Eliminer les gardes" : plus aucun garde vivant = victoire
+        if self.mode == Mode::Kill && self.enemies.remaining() == 0 {
+            return Event::Won;
         }
 
         if self.mode == Mode::Defuse {
@@ -145,6 +158,11 @@ impl Game {
             self.player.weapon.charges(),
             self.player.weapon.recharge_progress(),
         )
+    }
+
+    /// Gardes encore vivants (None si le mode n'a pas d'objectif d'élimination).
+    pub fn guards_left(&self) -> Option<usize> {
+        (self.mode == Mode::Kill).then_some(self.enemies.remaining())
     }
 
     /// Temps restant avant l'explosion (None si le mode n'a pas de bombe).
