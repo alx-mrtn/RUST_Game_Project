@@ -24,3 +24,6 @@ rustc-ice-*.txt
 #.idea/
 
 ./DS_Store
+
+# Scores du jeu : fichier créé en local, propre à chaque ordinateur
+scores.txt
