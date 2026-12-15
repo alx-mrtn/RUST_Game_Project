@@ -100,7 +100,6 @@ impl Enemy {
 
     fn rotate(&mut self, delta_time: f32) {
         let angle = self.direction.y.atan2(self.direction.x) + self.rotation_speed() * delta_time;
-        let angle = self.direction.y.atan2(self.direction.x) + self.rotation_speed() * delta_time;
         self.direction = vec2(angle.cos(), angle.sin());
     }
 
@@ -188,7 +187,6 @@ impl Enemy {
                 return false;
             }
             return self.direction.dot(offset) >= PATROL_VISION_HALF_ANGLE.cos() * distance;
-            return self.direction.dot(offset) >= PATROL_VISION_HALF_ANGLE.cos() * distance;
         }
 
         let vision_length = self.vision_length();
@@ -228,8 +226,6 @@ impl Enemy {
         if self.enemy_type == EnemyType::Patrol {
             let start_angle = self.direction.y.atan2(self.direction.x) - PATROL_VISION_HALF_ANGLE;
             let angle_step = PATROL_VISION_HALF_ANGLE * 2.0 / VISION_SEGMENTS as f32;
-            let start_angle = self.direction.y.atan2(self.direction.x) - PATROL_VISION_HALF_ANGLE;
-            let angle_step = PATROL_VISION_HALF_ANGLE * 2.0 / VISION_SEGMENTS as f32;
             let mut previous_point = map.raycast(
                 self.pos,
                 vec2(start_angle.cos(), start_angle.sin()),
@@ -240,7 +236,6 @@ impl Enemy {
             for segment in 1..=VISION_SEGMENTS {
                 let angle = start_angle + angle_step * segment as f32;
                 let direction = vec2(angle.cos(), angle.sin());
-                let next_point = map.raycast(self.pos, direction, PATROL_VISION_LENGTH);
                 let next_point = map.raycast(self.pos, direction, PATROL_VISION_LENGTH);
                 draw_triangle(self.pos, previous_point, next_point, color);
                 previous_point = next_point;
@@ -382,7 +377,6 @@ fn create_enemies(map: &Map, player_start: Vec2, previous_positions: &[Vec2]) ->
     }
 
     assign_enemy_types(&mut enemies, map);
-    assign_enemy_types(&mut enemies, map);
     enemies
 }
 
@@ -422,8 +416,6 @@ fn generate_patrol(map: &Map, start: Vec2) -> Vec<Vec2> {
                 if separated
                     && (PATROL_POINT_DISTANCE * 0.75..=PATROL_POINT_DISTANCE * 2.0)
                         .contains(&distance)
-                    && (PATROL_POINT_DISTANCE * 0.75..=PATROL_POINT_DISTANCE * 2.0)
-                        .contains(&distance)
                     && map.shortest_path(*points.last().unwrap(), next).is_some()
                 {
                     candidate = Some(next);
@@ -437,7 +429,6 @@ fn generate_patrol(map: &Map, start: Vec2) -> Vec<Vec2> {
             points.push(next);
         }
 
-        if points.len() == 4 && map.shortest_path(*points.last().unwrap(), start).is_some() {
         if points.len() == 4 && map.shortest_path(*points.last().unwrap(), start).is_some() {
             return points;
         }
@@ -463,7 +454,6 @@ fn assign_enemy_types(enemies: &mut [Enemy], map: &Map) {
         let choice = rand::gen_range(0, candidates.len() as i32) as usize;
         let enemy_index = candidates.swap_remove(choice);
         enemies[enemy_index].enemy_type = EnemyType::Patrol;
-        enemies[enemy_index].patrol_points = generate_patrol(map, enemies[enemy_index].pos);
         enemies[enemy_index].patrol_points = generate_patrol(map, enemies[enemy_index].pos);
         if enemies[enemy_index].patrol_points.len() == 4 {
             let mut route = Vec::new();
