@@ -130,7 +130,45 @@ Si le joueur entre dans un cône (ou touche un garde), la partie est perdue. Les
 
 *Figure 4 - Premier test des gardes avec leurs cônes de vision (capture d'écran de notre jeu).*
 
-> **À compléter par mon collègue** : détail du type « Patrouille » (points de passage, pauses) et de la logique de détection qu'il a écrite.
+#### Détail du travail sur les gardes
+
+Les gardes ont été construits **étape par étape**, en ajoutant une fonctionnalité à la fois :
+
+1. **Garde statique** : un disque rouge immobile. Le contact avec le joueur provoque la défaite (test cercle contre cercle, sur les distances au carré pour éviter une racine carrée). Une petite marge (`COLLISION_MARGIN`) rend le contact moins sensible.
+2. **Apparition aléatoire** : les gardes sont placés sur des cases libres tirées au hasard (`rand::gen_range`).
+3. **Champ de vision** : d'abord un triangle, puis un cône. Le test « le joueur est dans le cône » utilise un **produit scalaire** comparé au cosinus du demi-angle (fonction `can_see_position`), ce qui évite un calcul d'arc cosinus.
+4. **Vision et murs** : le cône est découpé en 32 segments, on lance un `raycast` pour chacun et on dessine les triangles avec `draw_triangle`. Le joueur n'est détecté que s'il est dans le cône **et** si `has_line_of_sight` confirme qu'aucun mur n'est entre eux.
+5. **Rotation** : on récupère l'angle avec `atan2`, on lui ajoute la vitesse × `delta_time`, puis on reconvertit avec `cos` et `sin`. Le sens de rotation est tiré au hasard pour chaque garde.
+6. **Répartition** : `create_enemies` liste les centres de cases libres, puis retire à chaque tirage les cases trop proches des gardes déjà placés (`SPAWN_DISTANCE`) ou du point de départ du joueur (`SPAWN_DISTANCE_FROM_PLAYER`). Un garde est aussi réorienté à sa création s'il voyait le joueur dès le départ.
+7. **Garde longue portée** : vision plus longue et plus étroite, rotation deux fois plus lente, disque plus foncé. Les types sont gérés par une énumération `EnemyType` et des `match`.
+8. **Équilibrage et tests** : réglage des distances et des vitesses, puis ajout de tests unitaires (`cargo test`) sur la rotation.
+
+**Le garde « Patrouille »**
+
+- Son circuit est une **boucle de 4 points** générés au hasard (`create_patrol_points`), séparés d'une distance minimale (`PATROL_POINT_DISTANCE`) et tous reliés entre eux.
+- Entre deux points, le trajet suit le **plus court chemin** (`shortest_path` de `map.rs`). Les 4 trajets sont mis bout à bout (`patrol_route`) sans doublon aux jonctions.
+- Le garde avance à vitesse constante (`PATROL_SPEED`) avec les collisions testées **axe par axe** : il longe les murs sans rester bloqué.
+- Il se tourne progressivement vers sa direction de marche (`turn_towards`), par la rotation la plus courte et à vitesse limitée.
+- Il **fait une pause** à chaque point (0,5 s, et 1,5 s aux 2e et 4e points) pour « regarder autour de lui ».
+- Son cône est plus petit que celui des autres gardes. Si aucun circuit complet n'est trouvé, il reste immobile et ne bloque pas la partie.
+
+**La logique de détection**
+
+- `sees_player` : le joueur est dans le cône (produit scalaire et portée) **et** il y a une ligne de vue dégagée.
+- `touches_player` : contact direct avec le garde.
+- `detects_player` parcourt tous les gardes et renvoie `true` dès que l'un des deux tests réussit.
+
+**Répartition des types** : `give_types_to_enemies` donne 30 % de gardes longue portée et 30 % de patrouilleurs, tirés au hasard. Le reste est classique.
+
+**Affichage** : on dessine d'abord les flaques, puis les cônes, puis les disques, pour que les gardes restent visibles au-dessus des cônes transparents.
+
+**Nouvelle partie** : `regenerate` recrée les gardes en excluant les positions de la partie précédente, pour que la disposition change réellement. `remaining` renvoie le nombre de gardes vivants, utilisé pour la condition de victoire.
+
+**Tests unitaires**
+
+- `turn_towards` pivote bien par le chemin le plus court.
+- 30 % de 10 gardes donne bien 3 gardes.
+
 
 ### 5.6 La bombe (mode « Désamorcer »)
 
@@ -191,9 +229,27 @@ Les scores sont sauvegardés **en local** dans un fichier `scores.txt` (créé �
 
 - La carte (blocs, murs, sols, caisses) et les textures ont été réalisées avec l'aide de l'IA.
 - Le code a été fait par étapes : on comprend la technique, puis on l'intègre dans le projet.
-- Un collègue a travaillé sur les ennemis (vision, type « Patrouille ») sur une autre branche, puis les deux versions ont été fusionnées.
+- Le travail sur la génération de la map a été réalisé sur une autre branche.
+- Le travail sur les ennemis (vision, type « Patrouille ») a été également réalisé sur une autre branche, puis les deux versions ont été fusionnées.
 
-> **À compléter par mon collègue** : les parties qu'il a réalisées (ce qu'il a fait, comment, et ce qu'il a appris).
+### Les parties réalisées sur les ennemis
+
+Travail réalisé sur une autre branche, puis fusionné avec le reste du projet. Il porte sur tout le document `enemy.rs` : les trois types de gardes (classique, longue portée, patrouille), leur vision, leur déplacement et la détection du joueur. Le détail est en section 5.5.
+
+**Comment :**
+
+- Par **petites étapes**, en testant chacune avant de passer à la suivante : garde immobile, apparition aléatoire, cône, murs, rotation, espacement, nouveaux types.
+- Chaque réglage (distances, vitesses, nombre de gardes) a été ajusté en jouant, car certains réglages rendaient le jeu injouable (contact trop sensible, gardes trop groupés, carte trop vide).
+- Le comportement du garde patrouilleur s'appuie sur des fonctions de `map.rs` écrites par ailleurs (`raycast`, `has_line_of_sight`, `shortest_path`, `hits_circle`).
+
+**Ce qu'on a appris :**
+
+- À détecter un cône de vision avec un **produit scalaire**, sans trigonométrie inverse.
+- À utiliser `delta_time` pour que les vitesses ne dépendent pas du nombre d'images par seconde.
+- À faire tourner un garde par la **rotation la plus courte** sans erreur au passage de −π à π.
+- À gérer les collisions **axe par axe** pour glisser le long des murs.
+- À écrire des **tests unitaires** en Rust (`#[cfg(test)]`, `cargo test`).
+- À utiliser les énumérations et `match` de Rust pour représenter les types de gardes.
 
 ## 7. Idées pour la suite
 
