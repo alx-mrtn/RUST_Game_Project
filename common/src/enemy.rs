@@ -286,12 +286,40 @@ fn can_see_position(enemy_pos: Vec2, enemy_direction: Vec2, length: f32, angle: 
 
 struct Stain {
     pos: Vec2,
+    angle: f32,
 }
 
 impl Stain {
+    fn noise(&self, i: usize, salt: f32) -> f32 {
+        let x =
+            self.pos.x * 12.9898 + self.pos.y * 78.233 + i as f32 * 37.719 + salt;
+        (x.sin() * 43758.547).fract().abs()
+    }
+
+    fn blob(&self, size: f32, salt: f32, color: Color) {
+        const POINTS: usize = 11;
+        let forward = vec2(self.angle.cos(), self.angle.sin());
+        let side = vec2(-forward.y, forward.x);
+        let mut outline: Vec<Vec2> = Vec::new();
+
+        for i in 0..POINTS {
+            let t = i as f32 / POINTS as f32 * std::f32::consts::TAU;
+            let radius = size * (0.55 + 0.9 * self.noise(i, salt));
+            let point = self.pos
+                + forward * (t.cos() * radius * 1.5)
+                + side * (t.sin() * radius * 0.8);
+            outline.push(point);
+        }
+
+        for i in 0..POINTS {
+            let next = (i + 1) % POINTS;
+            draw_triangle(self.pos, outline[i], outline[next], color);
+        }
+    }
+
     fn draw(&self) {
-        draw_circle(self.pos.x, self.pos.y, RADIUS * 1.1, Color::new(0.30, 0.02, 0.02, 0.60));
-        draw_circle(self.pos.x + 3.0, self.pos.y - 2.0, RADIUS * 0.6, Color::new(0.45, 0.04, 0.04, 0.60));
+        self.blob(RADIUS * 1.1, 0.0, Color::new(0.30, 0.02, 0.02, 0.60));
+        self.blob(RADIUS * 0.6, 5.0, Color::new(0.45, 0.04, 0.04, 0.60));
     }
 }
 
@@ -351,7 +379,10 @@ impl Enemies {
 
         let index = best_index.unwrap();
         let enemy = self.enemies.remove(index);
-        self.stains.push(Stain { pos: enemy.pos });
+        self.stains.push(Stain {
+            pos: enemy.pos,
+            angle: shot.dir.y.atan2(shot.dir.x),
+        });
         true
     }
 
